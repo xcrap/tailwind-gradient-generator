@@ -161,7 +161,9 @@ export function Segmented<T extends string>({
 						type="button"
 						title={option.title}
 						aria-pressed={option.value === value}
-						onClick={() => onChange(option.value)}
+						onClick={() => {
+							if (option.value !== value) onChange(option.value);
+						}}
 					>
 						{option.label}
 					</button>

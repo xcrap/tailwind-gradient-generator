@@ -1,5 +1,13 @@
-import { Heart, Search, X } from "lucide-react";
-import { memo, useDeferredValue, useEffect, useMemo, useState } from "react";
+import { Check, Heart, Search, X } from "lucide-react";
+import {
+	memo,
+	useDeferredValue,
+	useEffect,
+	useLayoutEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import {
 	CATEGORIES,
 	type GradientPreset,
@@ -12,7 +20,7 @@ import {
  * for the session. Never more than one snapshot in flight.
  */
 
-const THUMB_WIDTH = 160;
+const THUMB_WIDTH = 256;
 const thumbCache = new Map<string, string | null>();
 const thumbRequests = new Map<string, Promise<string | null>>();
 let thumbChain: Promise<unknown> = Promise.resolve();
@@ -52,23 +60,35 @@ function requestThumbnail(preset: GradientPreset): Promise<string | null> {
 }
 
 function useThumbnail(preset: GradientPreset) {
+	const target = useRef<HTMLSpanElement>(null);
 	const [url, setUrl] = useState(() => thumbCache.get(preset.id) ?? null);
 	useEffect(() => {
+		const element = target.current;
+		if (!element || thumbCache.has(preset.id)) return;
 		let live = true;
-		requestThumbnail(preset).then((next) => {
-			if (live) setUrl(next);
-		});
+		// Render only the visible rows and the next row in either direction.
+		const observer = new IntersectionObserver(
+			([entry]) => {
+				if (!entry.isIntersecting) return;
+				observer.disconnect();
+				requestThumbnail(preset).then((next) => {
+					if (live) setUrl(next);
+				});
+			},
+			{ root: element.closest(".gp-preset-list"), rootMargin: "145px 0px" },
+		);
+		observer.observe(element);
 		return () => {
 			live = false;
+			observer.disconnect();
 		};
 	}, [preset]);
-	return url;
+	return { url, target };
 }
 
 /* ---------- Library ---------- */
 
 const ALL = "All";
-const FAVORITES = "Favorites";
 
 interface PresetLibraryProps {
 	activePresetId: string | null;
@@ -86,17 +106,27 @@ export function PresetLibrary({
 	const [query, setQuery] = useState("");
 	const [category, setCategory] = useState(ALL);
 	const deferredQuery = useDeferredValue(query);
+	const [onlyFavorites, setOnlyFavorites] = useState(false);
+	const list = useRef<HTMLUListElement>(null);
+
+	// Show the restored artwork without losing the browsing position on edits.
+	useLayoutEffect(() => {
+		const gallery = list.current;
+		const active = gallery?.querySelector("[data-active]");
+		if (
+			active &&
+			gallery &&
+			active.getBoundingClientRect().bottom >
+				gallery.getBoundingClientRect().bottom
+		)
+			active.scrollIntoView({ block: "start" });
+	}, []);
 
 	const results = useMemo(() => {
 		const needle = deferredQuery.trim().toLowerCase();
 		return PRESETS.filter((preset) => {
-			if (category === FAVORITES && !favorites.includes(preset.id))
-				return false;
-			if (
-				category !== ALL &&
-				category !== FAVORITES &&
-				preset.category !== category
-			) {
+			if (onlyFavorites && !favorites.includes(preset.id)) return false;
+			if (category !== ALL && preset.category !== category) {
 				return false;
 			}
 			if (!needle) return true;
@@ -104,19 +134,10 @@ export function PresetLibrary({
 				.toLowerCase()
 				.includes(needle);
 		});
-	}, [deferredQuery, category, favorites]);
-
-	const filters = [ALL, FAVORITES, ...CATEGORIES];
+	}, [deferredQuery, category, favorites, onlyFavorites]);
 
 	return (
-		<section className="gp-library" aria-labelledby="gp-library-title">
-			<div className="gp-section__head">
-				<h2 id="gp-library-title" className="gp-overline">
-					Presets
-				</h2>
-				<span className="gp-note">{PRESETS.length}</span>
-			</div>
-
+		<section className="gp-library" aria-label="Preset library">
 			<div className="gp-search">
 				<Search aria-hidden="true" size={14} />
 				<label htmlFor="gp-preset-search" className="sr-only">
@@ -125,7 +146,7 @@ export function PresetLibrary({
 				<input
 					id="gp-preset-search"
 					type="search"
-					placeholder="Search light, silk, dusk…"
+					placeholder="Search presets"
 					value={query}
 					onChange={(event) => setQuery(event.target.value)}
 				/>
@@ -141,41 +162,59 @@ export function PresetLibrary({
 				)}
 			</div>
 
-			<fieldset className="gp-chips" aria-label="Filter presets by category">
-				{filters.map((name) => (
-					<button
-						key={name}
-						type="button"
-						className="gp-chip"
-						aria-pressed={category === name}
-						onClick={() => setCategory(name)}
-					>
-						{name === FAVORITES && <Heart size={11} aria-hidden="true" />}
-						{name}
-						{name === FAVORITES && favorites.length > 0 && (
-							<span className="gp-chip__count">{favorites.length}</span>
-						)}
-					</button>
-				))}
-			</fieldset>
-
+			<div className="gp-filters">
+				<select
+					className="gp-select"
+					aria-label="Filter presets by category"
+					value={category}
+					onChange={(event) => setCategory(event.target.value)}
+				>
+					<option value={ALL}>All styles ({PRESETS.length})</option>
+					{CATEGORIES.map((name) => (
+						<option value={name} key={name}>
+							{name}
+						</option>
+					))}
+				</select>
+				<button
+					type="button"
+					className="gp-button"
+					aria-pressed={onlyFavorites}
+					onClick={() => setOnlyFavorites((previous) => !previous)}
+				>
+					<Heart
+						size={15}
+						aria-hidden="true"
+						fill={onlyFavorites ? "currentColor" : "none"}
+					/>{" "}
+					Favorites
+				</button>
+			</div>
 			<p className="sr-only" aria-live="polite">
 				{results.length} presets shown
 			</p>
 
 			{results.length === 0 ? (
 				<div className="gp-empty">
-					{category === FAVORITES && !deferredQuery ? (
-						<p>
-							Use the heart on any preset to keep it here. Favorites stay in
-							this browser.
-						</p>
+					{onlyFavorites && !favorites.length ? (
+						<p>Use the heart on a preset to save it here.</p>
 					) : (
-						<p>Nothing matches “{deferredQuery}”. Try a colour or a mood.</p>
+						<p>No matching presets.</p>
 					)}
+					<button
+						type="button"
+						className="gp-button"
+						onClick={() => {
+							setCategory(ALL);
+							setQuery("");
+							setOnlyFavorites(false);
+						}}
+					>
+						Show all presets
+					</button>
 				</div>
 			) : (
-				<ul className="gp-preset-list">
+				<ul ref={list} className="gp-preset-list">
 					{results.map((preset) => (
 						<PresetRow
 							key={preset.id}
@@ -207,7 +246,7 @@ const PresetRow = memo(function PresetRow({
 	onApply,
 	onToggleFavorite,
 }: PresetRowProps) {
-	const thumbnail = useThumbnail(preset);
+	const { url: thumbnail, target } = useThumbnail(preset);
 	const fallback = preset.document.field?.palette ?? [
 		preset.document.background,
 		preset.document.background,
@@ -222,15 +261,20 @@ const PresetRow = memo(function PresetRow({
 				onClick={() => onApply(preset)}
 			>
 				<span
+					ref={target}
 					className="gp-preset__thumb"
 					style={{
 						background: `linear-gradient(135deg, ${fallback.join(", ")})`,
 					}}
 				>
 					{thumbnail && <img src={thumbnail} alt="" draggable={false} />}
+					{active && (
+						<span className="gp-preset__check">
+							<Check size={13} strokeWidth={3} aria-hidden="true" />
+						</span>
+					)}
 				</span>
 				<span className="gp-preset__name">{preset.name}</span>
-				<span className="gp-preset__category">{preset.category}</span>
 			</button>
 			<button
 				type="button"
@@ -244,7 +288,7 @@ const PresetRow = memo(function PresetRow({
 				onClick={() => onToggleFavorite(preset.id)}
 			>
 				<Heart
-					size={13}
+					size={15}
 					aria-hidden="true"
 					fill={favorite ? "currentColor" : "none"}
 				/>

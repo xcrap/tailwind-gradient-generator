@@ -9,8 +9,6 @@ import {
 } from "lucide-react";
 import { useId, useState } from "react";
 import {
-	ASPECT_RATIOS,
-	type AspectRatio,
 	BLEND_MODES,
 	type BlendMode,
 	type GradientDocument,
@@ -18,8 +16,7 @@ import {
 	LAYER_TYPES,
 	type LayerType,
 } from "@/lib/gradients";
-import type { TextInk } from "./Canvas";
-import { ColorField, IconButton, RangeField, Segmented } from "./controls";
+import { ColorField, IconButton, RangeField } from "./controls";
 
 export const LAYER_TYPE_LABELS: Record<LayerType, string> = {
 	beam: "Light beam",
@@ -56,8 +53,6 @@ export type DocumentPatch = Partial<
 interface InspectorProps {
 	doc: GradientDocument;
 	activeLayer: GradientLayer | null;
-	textInk: TextInk;
-	onTextInk: (ink: TextInk) => void;
 	onSelect: (id: string) => void;
 	onLayerChange: (id: string, patch: LayerPatch, transient?: boolean) => void;
 	onDocumentChange: (patch: DocumentPatch, transient?: boolean) => void;
@@ -391,18 +386,7 @@ function LayerProperties({
 	);
 }
 
-const ASPECT_OPTIONS = ASPECT_RATIOS.map((ratio) => ({
-	value: ratio,
-	label: ratio,
-}));
-
-function CanvasSettings({
-	doc,
-	textInk,
-	onTextInk,
-	onDocumentChange,
-	onCommit,
-}: InspectorProps) {
+function CanvasSettings({ doc, onDocumentChange, onCommit }: InspectorProps) {
 	const nameId = useId();
 	return (
 		<section className="gp-section" aria-labelledby="gp-canvas-title">
@@ -428,14 +412,6 @@ function CanvasSettings({
 				/>
 			</div>
 
-			<Segmented<AspectRatio>
-				label="Aspect ratio"
-				value={doc.aspectRatio}
-				options={ASPECT_OPTIONS}
-				onChange={(aspectRatio) => onDocumentChange({ aspectRatio })}
-				className="gp-segmented--wrap"
-			/>
-
 			<ColorField
 				label="Background"
 				value={doc.background}
@@ -453,16 +429,6 @@ function CanvasSettings({
 				unit="%"
 				onChange={(grain, transient) => onDocumentChange({ grain }, transient)}
 				onCommit={onCommit}
-			/>
-
-			<Segmented<TextInk>
-				label="Preview text ink"
-				value={textInk}
-				options={[
-					{ value: "light", label: "Light" },
-					{ value: "dark", label: "Dark" },
-				]}
-				onChange={onTextInk}
 			/>
 		</section>
 	);

@@ -1,41 +1,8 @@
 import { fieldDefaults } from "./field";
 import { createLayer } from "./model";
+import { amber, cobalt, jade, lilac, pearl, rose } from "./palette";
 import type { GradientField, GradientPreset } from "./types";
 
-const cobalt = [
-	"#070b16",
-	"#102148",
-	"#244b99",
-	"#4f86ce",
-	"#a0c7e9",
-	"#f0f7fa",
-];
-const amber = [
-	"#130c09",
-	"#3a1c0d",
-	"#8f4219",
-	"#cd7b35",
-	"#f2c68b",
-	"#fff1d7",
-];
-const rose = ["#1b101b", "#49233c", "#96546d", "#c88e9c", "#ead1cf", "#fff1e9"];
-const jade = ["#071612", "#103e36", "#286c5b", "#62a88a", "#b9d9b5", "#eff6dd"];
-const lilac = [
-	"#10101b",
-	"#32304b",
-	"#6b648d",
-	"#aaa3c4",
-	"#dad5e9",
-	"#f5f1fa",
-];
-const pearl = [
-	"#26303e",
-	"#657a8c",
-	"#98b2bc",
-	"#c7d4d4",
-	"#e8e6db",
-	"#fbf5e9",
-];
 function preset(
 	name: string,
 	category: string,
@@ -45,8 +12,7 @@ function preset(
 	description = "",
 ): GradientPreset {
 	const layer = {
-		...createLayer("radial"),
-		id: "legacy-preview",
+		...createLayer("radial", "legacy-preview"),
 		color: palette[2],
 		color2: palette[4],
 		width: 240,
@@ -482,4 +448,4 @@ export const PRESETS: GradientPreset[] = [
 ];
 export const CATEGORIES = [...new Set(PRESETS.map((p) => p.category))];
 export const DEFAULT_DOCUMENT = PRESETS[0].document;
-export const FIELD_PALETTES = [cobalt, amber, rose, jade, lilac, pearl];
+export { FIELD_PALETTES } from "./palette";

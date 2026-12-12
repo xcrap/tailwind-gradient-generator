@@ -7,6 +7,7 @@ import {
 } from "./field";
 import { validateDocument } from "./model";
 import { getDimensions, renderSVG, svgDataUrl } from "./render";
+import { stillCss } from "./still";
 import {
 	type CodeFormat,
 	type ExportFormat,
@@ -23,14 +24,75 @@ const escapeHTML = (text: string) =>
 			] ?? c,
 	);
 
+export type BackgroundStyle = "embedded" | "linked" | "editable";
+
+export function exportDimensions(
+	doc: GradientDocument,
+	format: ExportFormat,
+	style: BackgroundStyle = "embedded",
+	width = 1920,
+) {
+	if (format === "png") return getDimensions(doc.aspectRatio, width);
+	if (format === "svg") return getDimensions(doc.aspectRatio);
+	if (
+		doc.field &&
+		style !== "editable" &&
+		(format === "css" || format === "tailwind")
+	)
+		return getDimensions(doc.aspectRatio, 1280);
+	return null;
+}
+
+export function exportFileName(doc: GradientDocument, format: ExportFormat) {
+	const stem =
+		doc.name
+			.toLowerCase()
+			.replace(/[^a-z0-9]+/g, "-")
+			.replace(/^-|-$/g, "") || "gradient";
+	return format === "tailwind" ? `${stem}-tailwind.html` : `${stem}.${format}`;
+}
+
+// Keep the expensive image bytes for this frozen document only. CSS, Tailwind,
+// linked assets and PNG downloads of the same size can share a single render.
+export function createExportSession(input: GradientDocument) {
+	const doc = validateDocument(input);
+	if (!doc) throw new Error("This gradient project is invalid.");
+	const images = new Map<number, string>();
+	const image = (width: number) => {
+		const cached = images.get(width);
+		if (cached) return cached;
+		const url = doc.field ? fieldDataUrl(doc, width) : svgDataUrl(doc);
+		images.set(width, url);
+		return url;
+	};
+	const code = (format: CodeFormat, style: BackgroundStyle = "embedded") => {
+		if (format === "json") return JSON.stringify(doc, null, 2);
+		if (doc.field) return exportFieldCode(doc, format, style, image);
+		return legacyCode(doc, format);
+	};
+	const png = async (width: number) => {
+		const data = images.get(width);
+		if (!doc.field || !data) return pngBlob(doc, width);
+		const bytes = atob(data.slice(data.indexOf(",") + 1));
+		const buffer = new Uint8Array(bytes.length);
+		for (let i = 0; i < bytes.length; i++) buffer[i] = bytes.charCodeAt(i);
+		return new Blob([buffer], { type: "image/png" });
+	};
+	return { image, code, png };
+}
+
 export function exportCode(
 	input: GradientDocument,
 	format: CodeFormat,
-): string {
-	const doc = validateDocument(input);
-	if (!doc) throw new Error("This gradient project is invalid.");
-	if (format === "json") return JSON.stringify(doc, null, 2);
-	if (doc.field) return exportFieldCode(doc, format);
+	style?: BackgroundStyle,
+) {
+	return createExportSession(input).code(format, style);
+}
+
+function legacyCode(
+	doc: GradientDocument,
+	format: Exclude<CodeFormat, "json">,
+) {
 	if (format === "svg") return renderSVG(doc);
 	const url = svgDataUrl(doc).replace(/'/g, "%27");
 	const ratio = doc.aspectRatio.replace(":", " / ");
@@ -103,13 +165,7 @@ async function pngBlob(doc: GradientDocument, width: number): Promise<Blob> {
 	}
 }
 
-export async function exportDownload(
-	input: GradientDocument,
-	format: ExportFormat,
-	width = 1920,
-): Promise<void> {
-	const doc = validateDocument(input);
-	if (!doc) throw new Error("This gradient project is invalid.");
+export function codeBlob(format: CodeFormat, code: string) {
 	const mime = {
 		svg: "image/svg+xml",
 		css: "text/css",
@@ -117,37 +173,47 @@ export async function exportDownload(
 		tailwind: "text/html",
 		json: "application/json",
 	};
-	let blob: Blob;
-	if (format === "png") blob = await pngBlob(doc, width);
-	else {
-		let code = exportCode(doc, format);
-		if (format === "svg") {
-			const size = getDimensions(doc.aspectRatio, width);
-			code = code.replace(
-				/width="\d+" height="\d+"/,
-				`width="${size.width}" height="${size.height}"`,
-			);
-		}
-		blob = new Blob([code], { type: `${mime[format]};charset=utf-8` });
-	}
+	return new Blob([code], { type: `${mime[format]};charset=utf-8` });
+}
+
+export function saveExport(blob: Blob, name: string) {
 	const url = URL.createObjectURL(blob);
 	const link = document.createElement("a");
 	link.href = url;
-	link.download = `${
-		doc.name
-			.toLowerCase()
-			.replace(/[^a-z0-9]+/g, "-")
-			.replace(/^-|-$/g, "") || "gradient"
-	}${format === "tailwind" ? "-tailwind" : ""}.${format === "tailwind" ? "html" : format}`;
+	link.download = name;
 	document.body.appendChild(link);
 	link.click();
 	link.remove();
 	window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+export async function exportDownload(
+	input: GradientDocument,
+	format: ExportFormat,
+	width = 1920,
+): Promise<void> {
+	const session = createExportSession(input);
+	let blob: Blob;
+	if (format === "png") blob = await session.png(width);
+	else {
+		let code = session.code(format);
+		if (format === "svg") {
+			const size = getDimensions(input.aspectRatio, width);
+			code = code.replace(
+				/width="\d+" height="\d+"/,
+				`width="${size.width}" height="${size.height}"`,
+			);
+		}
+		blob = codeBlob(format, code);
+	}
+	saveExport(blob, exportFileName(input, format));
+}
+
 function exportFieldCode(
 	doc: GradientDocument,
 	format: Exclude<CodeFormat, "json">,
+	style: BackgroundStyle,
+	image: (width: number) => string,
 ): string {
 	const ratio = doc.aspectRatio.replace(":", " / ");
 	if (format === "html") {
@@ -183,8 +249,21 @@ try{
 }catch(error){canvas.outerHTML='<p>This background requires WebGL graphics acceleration.</p>';}
 </script></body></html>`;
 	}
-	const size = getDimensions(doc.aspectRatio, format === "svg" ? 1920 : 1280);
-	const url = fieldDataUrl(doc, size.width);
+	if (style === "editable" && (format === "css" || format === "tailwind")) {
+		const { variables, backgroundImage } = stillCss(doc);
+		const palette = Object.entries(variables)
+			.map(([name, value]) => `${name}: ${value};`)
+			.join("\n  ");
+		const styles = `${palette}\n  aspect-ratio: ${ratio};\n  background-image: ${backgroundImage};`;
+		if (format === "tailwind")
+			return `<div class="relative w-full" style="\n  ${styles}\n">\n  <!-- Your content -->\n</div>`;
+		return `.gradient-generator {\n  width: 100%;\n  ${styles}\n}`;
+	}
+	const size = exportDimensions(doc, format, style);
+	const url =
+		style === "linked" && format !== "svg"
+			? exportFileName(doc, "png")
+			: image(size.width);
 	if (format === "svg")
 		return `<svg xmlns="http://www.w3.org/2000/svg" width="${size.width}" height="${size.height}" viewBox="0 0 ${size.width} ${size.height}"><title>${escapeHTML(doc.name)}</title><desc>Still frame from a procedural gradient. The artwork is an embedded PNG image.</desc><image width="100%" height="100%" href="${url}"/></svg>`;
 	if (format === "tailwind")

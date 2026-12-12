@@ -68,16 +68,23 @@ void main(){
  }else if(mode<1.5){
    vec2 w=q;
    w+=curve*.24*vec2(sin(q.y*3.+motion*.24+s),cos(q.x*2.4-motion*.18));
-   vec3 sum=vec3(0.);float total=0.;
+   float distances[6];float nearest=1.e10;
    for(int i=0;i<6;i++){
      float fi=float(i); float a=fi*2.39996+s;
      vec2 point=vec2(cos(a+motion*.055),sin(a-motion*.045))*(.32+spread*.42);
      point+=vec2(sin(fi*2.+motion*.16),cos(fi*3.-motion*.13))*.12;
      vec2 diff=w-point;
-     float weight=exp(-dot(diff,diff)*(3.+(1.-softness)*10.+detail*2.));
+     distances[i]=dot(diff,diff);
+     nearest=min(nearest,distances[i]);
+   }
+   // A common offset cancels when normalising and keeps the largest weight
+   // at one, even when every centre is far outside the viewport.
+   vec3 sum=vec3(0.);float total=0.;
+   for(int i=0;i<6;i++){
+     float weight=exp(-(distances[i]-nearest)*(3.+(1.-softness)*10.+detail*2.));
      sum+=toLab(colors[i])*weight;total+=weight;
    }
-   color=fromLab(sum/max(total,.00001));
+   color=fromLab(sum/total);
  }else if(mode<2.5){
    float wave=d+.18*sin(q.x*2.4+motion*.27+s)+.075*sin(q.x*5.5-motion*.19);
    float curtain=exp(-pow(wave/(.09+spread*.22+softness*.14),2.));
@@ -165,6 +172,7 @@ void main(){
 }`;
 
 export interface FieldRenderer {
+	readonly gl: WebGLRenderingContext;
 	render(
 		doc: GradientDocument,
 		phase: number,
@@ -188,17 +196,27 @@ export function createFieldProgram(
 		throw new Error(
 			"This browser cannot render live gradients. Enable graphics acceleration and reload.",
 		);
-	const compile = (type: number, source: string) => {
-		const shader = gl.createShader(type);
-		if (!shader) throw new Error("Could not create the gradient shader.");
-		gl.shaderSource(shader, source);
-		gl.compileShader(shader);
-		if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
-			const error = gl.getShaderInfoLog(shader);
-			gl.deleteShader(shader);
-			throw new Error(error || "Gradient shader failed.");
-		}
-		return shader;
+	// The HTML exporter serialises this function. Method syntax avoids
+	// transpilers adding external function naming helpers to its body.
+	const locations = new Map<string, WebGLUniformLocation | null>();
+	const { compile, loc } = {
+		compile(type: number, source: string) {
+			const shader = gl.createShader(type);
+			if (!shader) throw new Error("Could not create the gradient shader.");
+			gl.shaderSource(shader, source);
+			gl.compileShader(shader);
+			if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+				const error = gl.getShaderInfoLog(shader);
+				gl.deleteShader(shader);
+				throw new Error(error || "Gradient shader failed.");
+			}
+			return shader;
+		},
+		loc(key: string) {
+			if (!locations.has(key))
+				locations.set(key, gl.getUniformLocation(program, key));
+			return locations.get(key) ?? null;
+		},
 	};
 	const vertex = compile(gl.VERTEX_SHADER, vertexSource),
 		fragment = compile(gl.FRAGMENT_SHADER, fragmentSource);
@@ -223,13 +241,8 @@ export function createFieldProgram(
 	const pos = gl.getAttribLocation(program, "position");
 	gl.enableVertexAttribArray(pos);
 	gl.vertexAttribPointer(pos, 2, gl.FLOAT, false, 0, 0);
-	const locations = new Map<string, WebGLUniformLocation | null>();
-	const loc = (key: string) => {
-		if (!locations.has(key))
-			locations.set(key, gl.getUniformLocation(program, key));
-		return locations.get(key) ?? null;
-	};
 	return {
+		gl,
 		render(doc, phase, width, height) {
 			const field = doc.field;
 			if (!field) return;
@@ -305,32 +318,102 @@ export function createFieldProgram(
 export function createFieldRenderer(canvas: HTMLCanvasElement): FieldRenderer {
 	return createFieldProgram(canvas, FIELD_VERTEX, FIELD_FRAGMENT);
 }
-let snapshotCanvas: HTMLCanvasElement | undefined;
-let snapshotRenderer: FieldRenderer | undefined;
+type Snapshot = { canvas: HTMLCanvasElement; renderer: FieldRenderer };
+let snapshot: Snapshot | undefined;
 const previews = new Map<string, string>();
+
+function checkCapture({ renderer: { gl }, canvas }: Snapshot) {
+	if (
+		gl.isContextLost() ||
+		gl.getError() !== gl.NO_ERROR ||
+		gl.drawingBufferWidth !== canvas.width ||
+		gl.drawingBufferHeight !== canvas.height
+	)
+		throw new Error(
+			"Graphics capture failed. Try again or choose a smaller size.",
+		);
+}
+
+function captureFrame(
+	doc: GradientDocument,
+	phase: number,
+	width: number,
+	height: number,
+) {
+	if (!snapshot) {
+		const canvas = document.createElement("canvas");
+		const renderer = createFieldRenderer(canvas);
+		snapshot = { canvas, renderer };
+	}
+	if (snapshot.renderer.gl.isContextLost())
+		throw new Error("The graphics connection was lost. Try again.");
+	snapshot.renderer.render(doc, phase, width, height);
+	checkCapture(snapshot);
+	return snapshot;
+}
+
+function discardSnapshot(failed: Snapshot | undefined) {
+	// Encoding a PNG can finish after a different capture replaced its canvas.
+	if (failed && failed === snapshot) {
+		snapshot = undefined;
+		failed.renderer.dispose();
+	}
+}
+
+function frameHeight(doc: GradientDocument, width: number) {
+	const [x, y] = doc.aspectRatio.split(":").map(Number);
+	return Math.round((width * y) / x);
+}
+
+function capture<T>(
+	doc: GradientDocument,
+	phase: number,
+	width: number,
+	height: number,
+	read: (canvas: HTMLCanvasElement) => T,
+): T {
+	for (let attempt = 0; ; attempt++) {
+		try {
+			const frame = captureFrame(doc, phase, width, height);
+			const result = read(frame.canvas);
+			checkCapture(frame);
+			return result;
+		} catch (error) {
+			discardSnapshot(snapshot);
+			if (attempt) throw error;
+		}
+	}
+}
+
+export function drawSnapshot(
+	doc: GradientDocument,
+	phase: number,
+	width: number,
+	height: number,
+	target: CanvasRenderingContext2D,
+) {
+	capture(doc, phase, width, height, (canvas) =>
+		target.drawImage(canvas, 0, 0),
+	);
+}
+
 export function fieldDataUrl(
 	doc: GradientDocument,
 	width = 480,
 	phase = doc.field?.phase ?? 0,
 ): string {
-	const [x, y] = doc.aspectRatio.split(":").map(Number);
-	const height = Math.round((width * y) / x);
-	const key = JSON.stringify([
-		doc.field,
-		doc.grain,
-		doc.aspectRatio,
-		width,
-		phase,
-	]);
-	if (width <= 480 && previews.has(key)) return previews.get(key) as string;
-	if (!snapshotCanvas) {
-		snapshotCanvas = document.createElement("canvas");
-		snapshotRenderer = createFieldRenderer(snapshotCanvas);
-	}
-	if (!snapshotRenderer) throw new Error("Gradient renderer is unavailable.");
-	snapshotRenderer.render(doc, phase, width, height);
-	const data = snapshotCanvas.toDataURL("image/png");
-	if (width <= 480) {
+	const key =
+		width <= 480
+			? JSON.stringify([doc.field, doc.grain, doc.aspectRatio, width, phase])
+			: undefined;
+	if (key && previews.has(key)) return previews.get(key) as string;
+	const data = capture(doc, phase, width, frameHeight(doc, width), (canvas) => {
+		const url = canvas.toDataURL("image/png");
+		if (!url.startsWith("data:image/png;base64,"))
+			throw new Error("The image could not be captured. Try a smaller size.");
+		return url;
+	});
+	if (key) {
 		if (previews.size >= 80)
 			previews.delete(previews.keys().next().value as string);
 		previews.set(key, data);
@@ -366,25 +449,26 @@ export async function fieldPngBlob(
 	doc: GradientDocument,
 	width: number,
 ): Promise<Blob> {
-	if (!snapshotCanvas) {
-		snapshotCanvas = document.createElement("canvas");
-		snapshotRenderer = createFieldRenderer(snapshotCanvas);
+	for (let attempt = 0; ; attempt++) {
+		let frame: Snapshot | undefined;
+		try {
+			frame = captureFrame(
+				doc,
+				doc.field?.phase ?? 0,
+				width,
+				frameHeight(doc, width),
+			);
+			const { canvas } = frame;
+			const blob = await new Promise<Blob | null>((resolve) =>
+				canvas.toBlob(resolve, "image/png"),
+			);
+			checkCapture(frame);
+			if (!blob?.size)
+				throw new Error("Could not create this PNG. Try a smaller size.");
+			return blob;
+		} catch (error) {
+			discardSnapshot(frame ?? snapshot);
+			if (attempt) throw error;
+		}
 	}
-	if (!snapshotRenderer) throw new Error("Gradient renderer is unavailable.");
-	const [x, y] = doc.aspectRatio.split(":").map(Number);
-	snapshotRenderer.render(
-		doc,
-		doc.field?.phase ?? 0,
-		width,
-		Math.round((width * y) / x),
-	);
-	return new Promise((resolve, reject) =>
-		snapshotCanvas?.toBlob(
-			(blob) =>
-				blob
-					? resolve(blob)
-					: reject(new Error("Could not create this PNG. Try a smaller size.")),
-			"image/png",
-		),
-	);
 }

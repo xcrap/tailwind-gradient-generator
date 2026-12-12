@@ -1,8 +1,6 @@
-import { ArrowLeftRight, ChevronRight, Dices } from "lucide-react";
+import { ChevronRight, Dices } from "lucide-react";
 import { useId } from "react";
 import {
-	ASPECT_RATIOS,
-	type AspectRatio,
 	FIELD_MODES,
 	FIELD_VARIANTS,
 	type FieldMode,
@@ -10,8 +8,8 @@ import {
 	type GradientField,
 	isStaticFieldMode,
 } from "@/lib/gradients";
-import type { TextInk } from "./Canvas";
 import { RangeField, Segmented } from "./controls";
+import { Palette } from "./Palette";
 
 export const FIELD_MODE_LABELS: Record<FieldMode, string> = {
 	beam: "Light sheet",
@@ -26,22 +24,6 @@ export const FIELD_MODE_LABELS: Record<FieldMode, string> = {
 	pattern: "Patterns",
 };
 
-const FIELD_MODE_NOTES: Record<FieldMode, string> = {
-	beam: "A broad, soft sheet of light crossing the frame, brightest where it lands.",
-	mesh: "Continuous colour fields that drift into one another like ink in water.",
-	aurora: "Tall, slow curtains of colour folding across a dark sky.",
-	halo: "A wide luminous ring — eclipse light bleeding into the dark.",
-	edge: "Light rising from one edge of the frame, fading into shadow.",
-	silk: "Soft lit folds, like satin catching a window.",
-	flow: "Liquid colour currents, softly twisted into a flowing field.",
-	still: "Quiet colour studies in linear, radial, and conic compositions.",
-	retro: "Wavy stripes, sweeping arches, and sunbursts in six bold inks.",
-	pattern:
-		"Repeating checks, dots, and stripes. Make them bold or soften the edges.",
-};
-
-const SWATCH_ROLES = ["Shadow", "Deep", "Mid", "Bright", "Glow", "Light"];
-
 export type FieldPatch = Partial<GradientField>;
 export type FieldDocumentPatch = Partial<
 	Pick<GradientDocument, "name" | "grain" | "aspectRatio">
@@ -50,8 +32,10 @@ export type FieldDocumentPatch = Partial<
 interface FieldInspectorProps {
 	doc: GradientDocument;
 	field: GradientField;
-	textInk: TextInk;
-	onTextInk: (ink: TextInk) => void;
+	locks: boolean[];
+	onLocksChange: (locks: boolean[]) => void;
+	getSnapshot: () => GradientDocument;
+	onRemix: () => void;
 	onFieldChange: (patch: FieldPatch, transient?: boolean) => void;
 	onDocumentChange: (patch: FieldDocumentPatch, transient?: boolean) => void;
 	onCommit: () => void;
@@ -61,8 +45,10 @@ interface FieldInspectorProps {
 export function FieldInspector({
 	doc,
 	field,
-	textInk,
-	onTextInk,
+	locks,
+	onLocksChange,
+	getSnapshot,
+	onRemix,
 	onFieldChange,
 	onDocumentChange,
 	onCommit,
@@ -70,11 +56,8 @@ export function FieldInspector({
 }: FieldInspectorProps) {
 	const modeId = useId();
 	const nameId = useId();
-	const aspectId = useId();
 	const variants = FIELD_VARIANTS[field.mode as keyof typeof FIELD_VARIANTS];
 	const staticArtwork = isStaticFieldMode(field.mode);
-	const orderedPalette =
-		field.mode !== "mesh" && field.mode !== "retro" && field.mode !== "pattern";
 	const modeOrder = [
 		...(["flow", "mesh", "still", "retro", "pattern"] as const),
 		...FIELD_MODES.filter(
@@ -99,46 +82,42 @@ export function FieldInspector({
 		(value: number, transient: boolean) =>
 			onFieldChange({ [key]: value } as FieldPatch, transient);
 
-	const setColor = (index: number, color: string, transient: boolean) => {
-		const palette = [...field.palette];
-		palette[index] = color;
-		onFieldChange({ palette }, transient);
-	};
-
 	return (
 		<div className="gp-inspector">
-			<section className="gp-section" aria-labelledby={modeId}>
-				<h2 id={modeId} className="gp-overline">
-					Mode
-				</h2>
-				<fieldset className="gp-modes" aria-labelledby={modeId}>
-					{modeOrder.map((mode) => (
-						<button
-							key={mode}
-							type="button"
-							aria-pressed={field.mode === mode}
-							className="gp-mode"
-							onClick={() => {
-								if (mode === field.mode) return;
-								onFieldChange({
-									mode,
-									variant: undefined,
-									...(staticArtwork &&
-									!isStaticFieldMode(mode) &&
-									field.speed === 0
-										? { speed: 22 }
-										: {}),
-								});
-							}}
-						>
-							{FIELD_MODE_LABELS[mode]}
-						</button>
-					))}
-				</fieldset>
-				<p className="gp-note">{FIELD_MODE_NOTES[field.mode]}</p>
+			<section className="gp-section">
+				<div className="gp-type-choice">
+					<label htmlFor={modeId} className="gp-panel-title">
+						Gradient type
+					</label>
+					<select
+						id={modeId}
+						className="gp-select"
+						value={field.mode}
+						onChange={(event) => {
+							const mode = event.target.value as FieldMode;
+							if (mode === field.mode) return;
+							onFieldChange({
+								mode,
+								variant: undefined,
+								...(staticArtwork &&
+								!isStaticFieldMode(mode) &&
+								field.speed === 0
+									? { speed: 22 }
+									: {}),
+							});
+						}}
+					>
+						{modeOrder.map((mode) => (
+							<option key={mode} value={mode}>
+								{FIELD_MODE_LABELS[mode]}
+							</option>
+						))}
+					</select>
+				</div>
 				{variants && (
 					<Segmented
 						label="Style"
+						hideLabel
 						value={field.variant ?? variants[0]}
 						options={variants.map((value) => ({
 							value,
@@ -149,56 +128,16 @@ export function FieldInspector({
 				)}
 			</section>
 
-			<section className="gp-section" aria-labelledby="gp-palette-title">
-				<div className="gp-section__head">
-					<h2 id="gp-palette-title" className="gp-overline">
-						Palette
-					</h2>
-					<span className="gp-note">
-						{orderedPalette ? "shadow → light" : "six colour inks"}
-					</span>
-				</div>
-				<ul className="gp-wells">
-					{field.palette.map((color, index) => (
-						<li
-							// Palette slots are positional; the index is the identity.
-							// biome-ignore lint/suspicious/noArrayIndexKey: fixed six-slot palette
-							key={index}
-							className="gp-well"
-							style={{ background: color }}
-							title={`${orderedPalette ? SWATCH_ROLES[index] : `Colour ${index + 1}`} · ${color}`}
-						>
-							<input
-								type="color"
-								aria-label={`Colour ${index + 1}${orderedPalette ? `, ${SWATCH_ROLES[index]}` : ""} (${color})`}
-								value={/^#[0-9a-f]{6}$/i.test(color) ? color : "#000000"}
-								onChange={(event) => setColor(index, event.target.value, true)}
-								onBlur={onCommit}
-							/>
-						</li>
-					))}
-				</ul>
-				<div className="gp-pair">
-					<button
-						type="button"
-						className="gp-button"
-						onClick={onShufflePalette}
-					>
-						<Dices size={15} aria-hidden="true" />
-						Shuffle
-					</button>
-					<button
-						type="button"
-						className="gp-button"
-						onClick={() =>
-							onFieldChange({ palette: [...field.palette].reverse() })
-						}
-					>
-						<ArrowLeftRight size={15} aria-hidden="true" />
-						Invert
-					</button>
-				</div>
-			</section>
+			<Palette
+				doc={doc}
+				locks={locks}
+				onLocksChange={onLocksChange}
+				onChange={(palette, transient) => onFieldChange({ palette }, transient)}
+				onCommit={onCommit}
+				onShuffle={onShufflePalette}
+				onRemix={onRemix}
+				getSnapshot={getSnapshot}
+			/>
 
 			<section className="gp-section" aria-labelledby="gp-shape-title">
 				<h2 id="gp-shape-title" className="gp-overline">
@@ -343,28 +282,6 @@ export function FieldInspector({
 						/>
 					</div>
 
-					<div className="gp-field">
-						<label htmlFor={aspectId} className="gp-label">
-							Export aspect ratio
-						</label>
-						<select
-							id={aspectId}
-							className="gp-select"
-							value={doc.aspectRatio}
-							onChange={(event) =>
-								onDocumentChange({
-									aspectRatio: event.target.value as AspectRatio,
-								})
-							}
-						>
-							{ASPECT_RATIOS.map((ratio) => (
-								<option key={ratio} value={ratio}>
-									{ratio}
-								</option>
-							))}
-						</select>
-					</div>
-
 					<div className="gp-seed">
 						<RangeField
 							label="Seed"
@@ -385,16 +302,6 @@ export function FieldInspector({
 							New seed
 						</button>
 					</div>
-
-					<Segmented<TextInk>
-						label="Preview text"
-						value={textInk}
-						options={[
-							{ value: "light", label: "Light ink" },
-							{ value: "dark", label: "Dark ink" },
-						]}
-						onChange={onTextInk}
-					/>
 				</div>
 			</details>
 		</div>

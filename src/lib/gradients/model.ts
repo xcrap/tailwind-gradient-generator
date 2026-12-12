@@ -1,3 +1,4 @@
+import { shufflePalette } from "./palette";
 import {
 	ASPECT_RATIOS,
 	BLEND_MODES,
@@ -27,9 +28,13 @@ const text = (value: unknown, fallback: string, limit = 80) =>
 const color = (value: unknown, fallback: string) =>
 	typeof value === "string" && hex.test(value) ? value.toLowerCase() : fallback;
 
-export function createLayer(type: LayerType = "radial"): GradientLayer {
+export function createLayer(
+	type: LayerType = "radial",
+	id: string = crypto.randomUUID?.() ??
+		Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-"),
+): GradientLayer {
 	return {
-		id: crypto.randomUUID(),
+		id,
 		name: {
 			beam: "Light beam",
 			radial: "Soft glow",
@@ -161,38 +166,59 @@ const palettes = [
 	["#0c1820", "#1e8caf", "#9be8d8", "#5b68ff"],
 	["#221511", "#d49d60", "#fff2ce", "#b66482"],
 ];
-export function randomizeDocument(doc: GradientDocument): GradientDocument {
+export function randomizeDocument(
+	doc: GradientDocument,
+	locks: boolean[] = [],
+): GradientDocument {
 	if (doc.field) {
-		const fieldPalettes = [
-			["#070b16", "#102148", "#244b99", "#4f86ce", "#a0c7e9", "#f0f7fa"],
-			["#130c09", "#3a1c0d", "#8f4219", "#cd7b35", "#f2c68b", "#fff1d7"],
-			["#1b101b", "#49233c", "#96546d", "#c88e9c", "#ead1cf", "#fff1e9"],
-			["#071612", "#103e36", "#286c5b", "#62a88a", "#b9d9b5", "#eff6dd"],
-			["#10101b", "#32304b", "#6b648d", "#aaa3c4", "#dad5e9", "#f5f1fa"],
-		];
-		const palette =
-			fieldPalettes[Math.floor(Math.random() * fieldPalettes.length)];
+		const palette = shufflePalette(doc.field.palette, locks);
+		if (palette === doc.field.palette) return doc;
 		return {
-			...cloneDocument(doc),
-			name: "Untitled study",
+			...doc,
 			background: palette[0],
-			field: {
-				...doc.field,
-				palette: [...palette],
-				seed: Math.round(Math.random() * 100),
-				phase: 0,
-			},
+			field: { ...doc.field, palette },
 		};
 	}
-	const palette = palettes[Math.floor(Math.random() * palettes.length)];
+	const candidates = palettes.filter(
+		(palette) => palette[0] !== doc.background,
+	);
+	const palette = candidates[Math.floor(Math.random() * candidates.length)];
 	return {
-		...cloneDocument(doc),
-		name: "Happy accident",
+		...doc,
 		background: palette[0],
 		layers: doc.layers.map((layer, index) => ({
 			...layer,
 			color: palette[1 + (index % 3)],
 			color2: palette[1 + ((index + 1) % 3)],
+		})),
+	};
+}
+
+/** Remix also changes the composition. Shuffle is strictly a colour edit. */
+export function remixDocument(
+	doc: GradientDocument,
+	locks: boolean[] = [],
+): GradientDocument {
+	const next = randomizeDocument(doc, locks);
+	if (next.field) {
+		return {
+			...next,
+			field: {
+				...next.field,
+				seed:
+					(Math.floor(next.field.seed) + 1 + Math.floor(Math.random() * 1000)) %
+					1001,
+				angle: Math.round(Math.random() * 360 - 180),
+				x: Math.round(30 + Math.random() * 40),
+				y: Math.round(30 + Math.random() * 40),
+				phase: 0,
+			},
+		};
+	}
+	return {
+		...next,
+		layers: next.layers.map((layer) => ({
+			...layer,
 			rotation: clamp(
 				layer.rotation + Math.round(Math.random() * 30 - 15),
 				-180,

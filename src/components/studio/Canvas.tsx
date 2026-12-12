@@ -2,6 +2,7 @@ import {
 	type CSSProperties,
 	type KeyboardEvent,
 	type PointerEvent,
+	type ReactNode,
 	useMemo,
 	useRef,
 	useState,
@@ -12,15 +13,14 @@ import {
 	getDimensions,
 	svgDataUrl,
 } from "@/lib/gradients";
-
-export type TextInk = "light" | "dark";
+import { rotationHandle } from "./geometry";
+import { useCanvasSize } from "./useCanvasSize";
 
 interface CanvasProps {
 	doc: GradientDocument;
 	activeId: string | null;
 	showHandles: boolean;
-	showText: boolean;
-	textInk: TextInk;
+	overlay: ReactNode;
 	onSelect: (id: string) => void;
 	onLayerChange: (
 		id: string,
@@ -33,7 +33,15 @@ interface CanvasProps {
 const clamp = (value: number, min: number, max: number) =>
 	Math.min(max, Math.max(min, value));
 
-const KNOB_DISTANCE = 56;
+function pointerAngle(
+	event: PointerEvent,
+	layer: GradientLayer,
+	rect: DOMRect,
+) {
+	const cx = rect.left + (layer.x / 100) * rect.width;
+	const cy = rect.top + (layer.y / 100) * rect.height;
+	return (Math.atan2(event.clientY - cy, event.clientX - cx) * 180) / Math.PI;
+}
 
 function wrapAngle(angle: number) {
 	let a = Math.round(angle);
@@ -46,13 +54,14 @@ export function Canvas({
 	doc,
 	activeId,
 	showHandles,
-	showText,
-	textInk,
+	overlay,
 	onSelect,
 	onLayerChange,
 	onCommit,
 }: CanvasProps) {
 	const boardRef = useRef<HTMLDivElement>(null);
+	const size = useCanvasSize(boardRef);
+	const angleOffset = useRef(0);
 	const [dragging, setDragging] = useState<string | null>(null);
 	const { width, height } = getDimensions(doc.aspectRatio);
 	const lastGood = useRef("");
@@ -80,7 +89,15 @@ export function Canvas({
 		layerId: string,
 		mode: "move" | "rotate" = "move",
 	) => {
-		if (event.button !== 0) return;
+		if (event.button !== 0 || !event.isPrimary) return;
+		if (mode === "rotate" && activeLayer && boardRef.current)
+			angleOffset.current =
+				activeLayer.rotation -
+				pointerAngle(
+					event,
+					activeLayer,
+					boardRef.current.getBoundingClientRect(),
+				);
 		event.preventDefault();
 		event.currentTarget.setPointerCapture(event.pointerId);
 		event.currentTarget.focus({ preventScroll: true });
@@ -118,10 +135,7 @@ export function Canvas({
 		if (dragging !== `${layer.id}:rotate`) return;
 		const point = pointToPercent(event);
 		if (!point) return;
-		const cx = point.rect.left + (layer.x / 100) * point.rect.width;
-		const cy = point.rect.top + (layer.y / 100) * point.rect.height;
-		const angle =
-			(Math.atan2(event.clientY - cy, event.clientX - cx) * 180) / Math.PI;
+		const angle = pointerAngle(event, layer, point.rect) + angleOffset.current;
 		onLayerChange(layer.id, { rotation: wrapAngle(angle) }, true);
 	};
 
@@ -164,6 +178,16 @@ export function Canvas({
 	};
 
 	const activeLayer = doc.layers.find((layer) => layer.id === activeId);
+	const knob =
+		activeLayer &&
+		rotationHandle(
+			size.width,
+			size.height,
+			activeLayer.x,
+			activeLayer.y,
+			activeLayer.rotation,
+			56,
+		);
 
 	return (
 		<div className="gp-stage">
@@ -180,20 +204,7 @@ export function Canvas({
 					draggable={false}
 				/>
 
-				{showText && (
-					<div className="gp-hero" data-ink={textInk} aria-hidden="true">
-						<p className="gp-hero__eyebrow">New — Spring collection</p>
-						<p className="gp-hero__title">Light that feels like weather.</p>
-						<p className="gp-hero__body">
-							A preview of how this background carries real headline type, body
-							copy and calls to action.
-						</p>
-						<div className="gp-hero__actions">
-							<span className="gp-hero__primary">Get started</span>
-							<span className="gp-hero__secondary">Learn more</span>
-						</div>
-					</div>
-				)}
+				{overlay}
 
 				{showHandles && (
 					<div className="gp-handles">
@@ -233,7 +244,7 @@ export function Canvas({
 							) : null,
 						)}
 
-						{activeLayer?.visible && (
+						{activeLayer?.visible && knob && (
 							<>
 								<span
 									className="gp-rotor-arm"
@@ -242,18 +253,15 @@ export function Canvas({
 										{
 											left: `${activeLayer.x}%`,
 											top: `${activeLayer.y}%`,
-											width: `${KNOB_DISTANCE}px`,
-											transform: `rotate(${activeLayer.rotation}deg)`,
+											width: knob.length,
+											transform: `rotate(${knob.direction}deg)`,
 										} as CSSProperties
 									}
 								/>
 								<button
 									type="button"
 									className="gp-rotor"
-									style={{
-										left: `calc(${activeLayer.x}% + ${Math.cos((activeLayer.rotation * Math.PI) / 180) * KNOB_DISTANCE}px)`,
-										top: `calc(${activeLayer.y}% + ${Math.sin((activeLayer.rotation * Math.PI) / 180) * KNOB_DISTANCE}px)`,
-									}}
+									style={{ left: knob.left, top: knob.top }}
 									aria-label={`Rotate ${activeLayer.name}. ${activeLayer.rotation} degrees. Arrow keys rotate, Shift for 15 degree steps.`}
 									onPointerDown={(event) =>
 										startDrag(event, activeLayer.id, "rotate")

@@ -1,0 +1,293 @@
+import {
+	ArrowLeftRight,
+	Dices,
+	LayoutGrid,
+	Lock,
+	LockOpen,
+	Shuffle,
+	X,
+} from "lucide-react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
+import { type GradientDocument, previewDataUrl } from "@/lib/gradients";
+import {
+	invertPalette,
+	paletteVariations,
+	pastePalette,
+} from "@/lib/gradients/palette";
+import "./palette.css";
+
+const ROLES = ["Shadow", "Deep", "Mid", "Bright", "Glow", "Light"];
+
+interface PaletteProps {
+	doc: GradientDocument;
+	locks: boolean[];
+	onLocksChange: (locks: boolean[]) => void;
+	onChange: (palette: string[], transient?: boolean) => void;
+	onCommit: () => void;
+	onShuffle: () => void;
+	onRemix: () => void;
+	getSnapshot: () => GradientDocument;
+}
+
+interface Choices {
+	source: GradientDocument;
+	locks: boolean[];
+	options: { palette: string[]; url: string | null }[];
+}
+
+export function Palette({
+	doc,
+	locks,
+	onLocksChange,
+	onChange,
+	onCommit,
+	onShuffle,
+	onRemix,
+	getSnapshot,
+}: PaletteProps) {
+	const titleId = useId();
+	const errorId = useId();
+	const [input, setInput] = useState("");
+	const [error, setError] = useState("");
+	const [choices, setChoices] = useState<Choices | null>(null);
+	const generateButton = useRef<HTMLButtonElement>(null);
+	const alternatives = useRef<HTMLDivElement>(null);
+	const { mode, palette } = doc.field;
+	const ordered = mode !== "mesh" && mode !== "retro" && mode !== "pattern";
+	const allLocked = palette.every((_, i) => locks[i]);
+	const inverted = invertPalette(palette, locks);
+	const unchanged = (next: string[]) =>
+		next.every((color, i) => color === palette[i]);
+
+	const applyHex = () => {
+		const parsed = pastePalette(input, palette, locks);
+		if ("error" in parsed) {
+			setError(parsed.error);
+			return;
+		}
+		if (!unchanged(parsed.palette)) onChange(parsed.palette);
+		setInput("");
+		setError("");
+	};
+
+	// Snapshot once per request. All six previews use the same animation phase,
+	// and trying them out never adds intermediate entries to document history.
+	const generate = () => {
+		const options = paletteVariations(getSnapshot(), locks).map((variation) => {
+			let url: string | null = null;
+			try {
+				url = previewDataUrl(variation, 224);
+			} catch {
+				// The palette strip remains usable without WebGL.
+			}
+			return { palette: variation.field.palette, url };
+		});
+		setChoices({ source: doc, locks, options });
+	};
+	const activeChoices =
+		choices?.source === doc && choices.locks === locks ? choices.options : null;
+	useLayoutEffect(() => {
+		if (activeChoices)
+			alternatives.current?.scrollIntoView({ block: "nearest" });
+	}, [activeChoices]);
+	const dismiss = () => {
+		setChoices(null);
+		generateButton.current?.focus({ preventScroll: true });
+	};
+
+	return (
+		<section className="gp-section gp-palette" aria-labelledby={titleId}>
+			<div className="gp-section__head">
+				<h2 id={titleId} className="gp-overline">
+					Palette
+				</h2>
+				<span className="gp-note">
+					{ordered ? "shadow → light" : "six colour inks"}
+				</span>
+			</div>
+			<ul className="gp-wells">
+				{palette.map((color, index) => {
+					const label = `Colour ${index + 1}${ordered ? `, ${ROLES[index]}` : ""}`;
+					const Icon = locks[index] ? Lock : LockOpen;
+					return (
+						<li
+							key={label}
+							className="gp-well"
+							style={{ background: color }}
+							title={`${label} · ${color}`}
+						>
+							<input
+								type="color"
+								aria-label={`${label} (${color})`}
+								value={color}
+								disabled={locks[index]}
+								onChange={(event) => {
+									const next = [...palette];
+									next[index] = event.target.value;
+									onChange(next, true);
+								}}
+								onBlur={onCommit}
+							/>
+							<span className="gp-palette__hex" aria-hidden="true">
+								{color}
+							</span>
+							<button
+								type="button"
+								className="gp-palette__lock"
+								aria-pressed={!!locks[index]}
+								aria-label={`Lock colour ${index + 1}`}
+								title={
+									locks[index]
+										? "Unlock colour"
+										: "Keep this colour when changing palettes"
+								}
+								onClick={() => {
+									setError("");
+									onLocksChange(
+										palette.map((_, i) =>
+											i === index ? !locks[i] : !!locks[i],
+										),
+									);
+								}}
+							>
+								<Icon size={13} aria-hidden="true" />
+							</button>
+						</li>
+					);
+				})}
+			</ul>
+			<div className="gp-palette__import">
+				<input
+					className="gp-input"
+					aria-label="Paste HEX colours"
+					aria-invalid={!!error}
+					aria-describedby={error ? errorId : undefined}
+					value={input}
+					disabled={allLocked}
+					placeholder="Paste HEX colours"
+					title="Paste one or more HEX colours to fill unlocked swatches in order"
+					autoComplete="off"
+					spellCheck={false}
+					onPaste={(event) => {
+						// Single-line inputs strip newlines between pasted HEX codes.
+						const text = event.clipboardData.getData("text");
+						if (!/[\n\r]/.test(text)) return;
+						event.preventDefault();
+						setInput(text.replace(/[\n\r]+/g, " "));
+						setError("");
+					}}
+					onChange={(event) => {
+						setInput(event.target.value);
+						setError("");
+					}}
+					onKeyDown={(event) => {
+						if (event.key === "Enter" && input.trim()) applyHex();
+					}}
+				/>
+				<button
+					type="button"
+					className="gp-button"
+					disabled={allLocked || !input.trim()}
+					onClick={applyHex}
+				>
+					Apply
+				</button>
+			</div>
+			{error && (
+				<p id={errorId} className="gp-note" role="alert">
+					{error}
+				</p>
+			)}
+			{allLocked && (
+				<p className="gp-note">Unlock a swatch to change colours.</p>
+			)}
+			<div className="gp-pair">
+				<button
+					type="button"
+					className="gp-button"
+					aria-label="Shuffle colours"
+					onClick={onShuffle}
+					disabled={allLocked}
+				>
+					<Shuffle size={14} aria-hidden="true" />
+					Shuffle
+				</button>
+				<button
+					type="button"
+					className="gp-button"
+					onClick={() => onChange(inverted)}
+					disabled={unchanged(inverted)}
+				>
+					<ArrowLeftRight size={14} aria-hidden="true" />
+					Invert
+				</button>
+				<button
+					ref={generateButton}
+					type="button"
+					className="gp-button"
+					onClick={generate}
+					disabled={allLocked}
+					title="Generate six palette variations"
+				>
+					<LayoutGrid size={14} aria-hidden="true" />
+					Variations
+				</button>
+				<button
+					type="button"
+					className="gp-button"
+					onClick={onRemix}
+					title="Remix composition and unlocked colours"
+				>
+					<Dices size={15} aria-hidden="true" />
+					Remix
+				</button>
+			</div>
+			{activeChoices && (
+				<div className="gp-palette__alternatives" ref={alternatives}>
+					<div className="gp-section__head">
+						<p className="gp-note" role="status">
+							{activeChoices.every(({ url }) => url)
+								? "Choose a variation to apply it."
+								: "Artwork unavailable. Choose a palette."}
+						</p>
+						<button
+							type="button"
+							className="gp-icon-button"
+							aria-label="Close variations"
+							onClick={dismiss}
+						>
+							<X size={15} aria-hidden="true" />
+						</button>
+					</div>
+					<div
+						className="gp-palette__grid"
+						data-portrait={
+							["4:5", "9:16"].includes(doc.aspectRatio) || undefined
+						}
+					>
+						{activeChoices.map(({ palette: next, url }, index) => (
+							<button
+								type="button"
+								key={next.join()}
+								className="gp-palette__choice"
+								aria-label={`Apply variation ${index + 1}`}
+								title={next.join(" ")}
+								onClick={() => {
+									onChange(next);
+									dismiss();
+								}}
+							>
+								{url && <img src={url} alt="" draggable={false} />}
+								<span aria-hidden="true">
+									{next.map((color, position) => (
+										<span key={ROLES[position]} style={{ background: color }} />
+									))}
+								</span>
+							</button>
+						))}
+					</div>
+				</div>
+			)}
+		</section>
+	);
+}
