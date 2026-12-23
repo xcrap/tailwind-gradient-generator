@@ -1,4 +1,4 @@
-import { Check, Heart, Search, X } from "lucide-react";
+import { Heart, Search, X } from "lucide-react";
 import {
 	memo,
 	useDeferredValue,
@@ -268,11 +268,6 @@ const PresetRow = memo(function PresetRow({
 					}}
 				>
 					{thumbnail && <img src={thumbnail} alt="" draggable={false} />}
-					{active && (
-						<span className="gp-preset__check">
-							<Check size={13} strokeWidth={3} aria-hidden="true" />
-						</span>
-					)}
 				</span>
 				<span className="gp-preset__name">{preset.name}</span>
 			</button>

@@ -19,6 +19,7 @@ import {
 	type MouseEvent,
 	useCallback,
 	useEffect,
+	useLayoutEffect,
 	useMemo,
 	useRef,
 	useState,
@@ -39,12 +40,12 @@ import {
 	remixDocument,
 	validateDocument,
 } from "@/lib/gradients";
+import { artworkAccent } from "./accent";
 import { Canvas } from "./Canvas";
 import { IconButton } from "./controls";
 import { ExportDialog } from "./ExportDialog";
 import { FieldCanvas } from "./FieldCanvas";
 import {
-	FIELD_MODE_LABELS,
 	type FieldDocumentPatch,
 	FieldInspector,
 	type FieldPatch,
@@ -59,6 +60,7 @@ import {
 	saveFavorite,
 	watchFavorites,
 } from "./storage";
+import { FIELD_MODE_LABELS } from "./TypePicker";
 import { useDraftAutosave } from "./useDraftAutosave";
 import { type Updater, useHistory } from "./useHistory";
 
@@ -483,6 +485,17 @@ export function Studio() {
 		</>
 	);
 	const updateArtwork = field ? updateFieldDocument : updateDocument;
+	const palette = field?.palette;
+	// On the root rather than .gp-app: the projects dialog is portaled out of it.
+	useLayoutEffect(() => {
+		const accent = artworkAccent(
+			palette ?? doc.layers.flatMap(({ color, color2 }) => [color, color2]),
+		);
+		const { style } = document.documentElement;
+		style.setProperty("--gp-accent", accent.base);
+		style.setProperty("--gp-accent-strong", accent.strong);
+		style.setProperty("--gp-accent-ink", accent.ink);
+	}, [palette, doc.layers]);
 	const [ratioW, ratioH] = doc.aspectRatio.split(":").map(Number);
 	const subtitle = field
 		? FIELD_MODE_LABELS[field.mode]

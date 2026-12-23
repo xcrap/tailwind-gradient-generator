@@ -1,0 +1,87 @@
+.gp-types {
+	min-width: 0;
+	margin: 0;
+	padding: 0;
+	border: 0;
+}
+.gp-types legend {
+	margin-bottom: 10px;
+}
+.gp-types__grid {
+	display: grid;
+	grid-template-columns: repeat(6, minmax(0, 1fr));
+	gap: 8px 6px;
+}
+.gp-type {
+	position: relative;
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 4px;
+	justify-items: center;
+	cursor: pointer;
+}
+.gp-type__thumb {
+	position: relative;
+	display: block;
+	width: 100%;
+	aspect-ratio: 1.36;
+	border-radius: 6px;
+	overflow: hidden;
+	forced-color-adjust: none;
+}
+/* Drawn over the picture so near-black artwork still has an edge. */
+.gp-type__thumb::after {
+	content: "";
+	position: absolute;
+	inset: 0;
+	border-radius: inherit;
+	box-shadow: inset 0 0 0 1px rgb(255 255 255 / 14%);
+}
+.gp-type__thumb img {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	object-fit: cover;
+}
+/* Names may be a hair wider than a tile on the narrowest panel. Their
+   neighbours are short, so let them breathe instead of cutting them. */
+.gp-type__name {
+	font-size: 11px;
+	line-height: 15px;
+	font-weight: 550;
+	letter-spacing: -0.01em;
+	white-space: nowrap;
+	color: var(--gp-ink-3);
+}
+.gp-type:hover .gp-type__name {
+	color: var(--gp-ink);
+}
+.gp-type:hover .gp-type__thumb {
+	box-shadow:
+		0 0 0 2px var(--gp-solid),
+		0 0 0 3px var(--gp-ink-3);
+}
+.gp-type:has(input:checked) .gp-type__thumb {
+	box-shadow:
+		0 0 0 2px var(--gp-solid),
+		0 0 0 4px var(--gp-accent);
+}
+.gp-type:has(input:checked) .gp-type__name {
+	color: var(--gp-ink);
+	font-weight: 650;
+}
+.gp-type:has(input:focus-visible) .gp-type__thumb {
+	outline: 2px solid var(--gp-ink);
+	outline-offset: 5px;
+}
+
+@media (forced-colors: active) {
+	.gp-type:has(input:checked) .gp-type__thumb {
+		outline: 2px solid Highlight;
+		outline-offset: 2px;
+	}
+	.gp-type:has(input:focus-visible) .gp-type__name {
+		text-decoration: underline;
+	}
+}

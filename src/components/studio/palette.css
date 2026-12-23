@@ -3,41 +3,142 @@
 	grid-template-columns: minmax(0, 1fr);
 }
 
-.gp-palette__lock {
-	position: absolute;
-	top: 3px;
-	right: 3px;
-	width: 27px;
-	height: 27px;
+.gp-palette__head {
+	align-items: center;
+	justify-content: flex-start;
+	gap: 2px;
+	/* The icons, not their hit areas, line up with the edge of the ramp. */
+	margin: -5px -7px -5px 0;
+}
+.gp-palette__head .gp-note {
+	margin: 1px auto 0 8px;
+}
+.gp-palette__head .gp-icon-button {
+	width: 30px;
+	height: 30px;
+	border-radius: 8px;
+}
+
+/* One continuous ramp: the order of the colours is the thing being edited. */
+.gp-wells {
 	display: grid;
-	place-items: center;
-	background: rgb(0 0 0 / 45%);
-	border-radius: 50%;
-	color: white;
+	grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+.gp-well {
+	position: relative;
+	padding-top: 54px;
+	text-align: center;
+}
+.gp-well::before {
+	content: "";
+	position: absolute;
+	inset: 0 0 auto;
+	height: 54px;
+	background: var(--well);
+	box-shadow:
+		inset 0 1px 0 rgb(255 255 255 / 14%),
+		inset 0 -1px 0 rgb(255 255 255 / 14%);
+	forced-color-adjust: none;
+}
+.gp-well:first-child::before {
+	border-radius: 9px 0 0 9px;
+	box-shadow:
+		inset 1px 1px 0 rgb(255 255 255 / 14%),
+		inset 0 -1px 0 rgb(255 255 255 / 14%);
+}
+.gp-well:last-child::before {
+	border-radius: 0 9px 9px 0;
+	box-shadow:
+		inset -1px 1px 0 rgb(255 255 255 / 14%),
+		inset 0 -1px 0 rgb(255 255 255 / 14%);
+}
+.gp-well input {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	opacity: 0;
 	cursor: pointer;
 }
-
-.gp-palette__lock:hover {
-	background: rgb(0 0 0 / 70%);
+.gp-well input:disabled {
+	cursor: default;
 }
-
-.gp-palette__lock[aria-pressed="true"] {
-	background: var(--gp-accent);
-	color: var(--gp-accent-ink);
-	box-shadow: 0 0 0 1px rgb(0 0 0 / 20%);
+.gp-well:has(input:focus-visible)::before {
+	z-index: 1;
+	outline: 2px solid var(--gp-ink);
+	outline-offset: 2px;
 }
 
 .gp-palette__hex {
+	display: block;
+	font: 10.5px / 1 var(--gp-font-code);
+	letter-spacing: -0.03em;
+	padding-top: 7px;
+	color: var(--gp-ink-3);
+	pointer-events: none;
+}
+.gp-well:hover .gp-palette__hex {
+	color: var(--gp-ink);
+}
+
+/* Only a locked colour carries a mark at rest. The other locks appear with the
+   pointer or the keyboard, and are always there on touch screens. */
+.gp-palette__lock {
 	position: absolute;
-	bottom: 5px;
+	z-index: 1;
+	top: 26px;
 	left: 50%;
 	translate: -50% 0;
-	padding: 2px 4px;
-	background: rgb(0 0 0 / 56%);
-	border-radius: 4px;
-	font: 10px / 1.2 var(--gp-font-code);
-	color: white;
-	pointer-events: none;
+	width: min(100%, 34px);
+	height: 26px;
+	display: grid;
+	place-items: center;
+	border-radius: 7px;
+	color: var(--well-ink);
+	opacity: 0;
+	cursor: pointer;
+	forced-color-adjust: none;
+	transition: opacity 120ms var(--gp-ease);
+}
+.gp-wells:is(:hover, :focus-within) .gp-palette__lock,
+.gp-palette__lock[aria-pressed="true"] {
+	opacity: 1;
+}
+.gp-palette__lock:hover {
+	background: color-mix(in srgb, var(--well-ink) 16%, transparent);
+}
+.gp-palette__lock[aria-pressed="true"] {
+	background: var(--well-ink);
+	color: var(--well);
+}
+.gp-palette__lock:focus-visible {
+	outline-color: var(--well-ink);
+	outline-offset: -2px;
+}
+.gp-palette__lock[aria-pressed="true"]:focus-visible {
+	outline-offset: 2px;
+}
+@media (hover: none) {
+	.gp-palette__lock {
+		opacity: 1;
+	}
+}
+/* On touch a swatch is two targets, one above the other, each about 44 px. */
+@media (pointer: coarse) {
+	.gp-well {
+		padding-top: 92px;
+	}
+	.gp-well::before {
+		height: 92px;
+	}
+	.gp-palette__lock {
+		top: 57px;
+	}
+	.gp-palette__lock::after {
+		content: "";
+		position: absolute;
+		inset: -9px -5px;
+	}
 }
 
 .gp-palette__import {
@@ -46,6 +147,10 @@
 	gap: 8px;
 }
 
+.gp-palette .gp-button,
+.gp-palette__import .gp-input {
+	height: 34px;
+}
 .gp-palette .gp-button {
 	padding-inline: 8px;
 	font-size: 12.5px;
@@ -53,6 +158,20 @@
 
 .gp-palette__import .gp-input {
 	font-size: 13px;
+	border-color: var(--gp-line);
+}
+.gp-palette__import .gp-input::placeholder {
+	color: var(--gp-ink-3);
+}
+.gp-palette__import .gp-input:is(:hover, :focus) {
+	border-color: var(--gp-edge);
+}
+/* Apply means nothing until there is something to apply. */
+.gp-palette__import .gp-input:placeholder-shown {
+	grid-column: 1 / -1;
+}
+.gp-palette__import .gp-input:placeholder-shown + .gp-button {
+	display: none;
 }
 
 .gp-palette__alternatives {

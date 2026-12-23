@@ -1,30 +1,14 @@
 import { ChevronRight, Dices } from "lucide-react";
 import { useId } from "react";
 import {
-	FIELD_MODES,
 	FIELD_VARIANTS,
-	type FieldMode,
 	type GradientDocument,
 	type GradientField,
 	isStaticFieldMode,
 } from "@/lib/gradients";
 import { RangeField, Segmented } from "./controls";
 import { Palette } from "./Palette";
-
-export const FIELD_MODE_LABELS: Record<FieldMode, string> = {
-	beam: "Light sheet",
-	mesh: "Mesh",
-	aurora: "Aurora",
-	halo: "Halo",
-	edge: "Edge light",
-	silk: "Silk",
-	flow: "Flow",
-	still: "Still",
-	retro: "Retro",
-	pattern: "Patterns",
-	glow: "Glow",
-	plane: "Plane",
-};
+import { TypePicker } from "./TypePicker";
 
 export type FieldPatch = Partial<GradientField>;
 export type FieldDocumentPatch = Partial<
@@ -56,33 +40,9 @@ export function FieldInspector({
 	onCommit,
 	onShufflePalette,
 }: FieldInspectorProps) {
-	const modeId = useId();
 	const nameId = useId();
 	const variants = FIELD_VARIANTS[field.mode as keyof typeof FIELD_VARIANTS];
 	const staticArtwork = isStaticFieldMode(field.mode);
-	const modeOrder = [
-		...([
-			"glow",
-			"plane",
-			"flow",
-			"mesh",
-			"still",
-			"retro",
-			"pattern",
-		] as const),
-		...FIELD_MODES.filter(
-			(mode) =>
-				![
-					"glow",
-					"plane",
-					"flow",
-					"mesh",
-					"still",
-					"retro",
-					"pattern",
-				].includes(mode),
-		),
-	];
 	const range =
 		<
 			K extends
@@ -104,35 +64,19 @@ export function FieldInspector({
 	return (
 		<div className="gp-inspector">
 			<section className="gp-section">
-				<div className="gp-type-choice">
-					<label htmlFor={modeId} className="gp-panel-title">
-						Gradient type
-					</label>
-					<select
-						id={modeId}
-						className="gp-select"
-						value={field.mode}
-						onChange={(event) => {
-							const mode = event.target.value as FieldMode;
-							if (mode === field.mode) return;
-							onFieldChange({
-								mode,
-								variant: undefined,
-								...(staticArtwork &&
-								!isStaticFieldMode(mode) &&
-								field.speed === 0
-									? { speed: 22 }
-									: {}),
-							});
-						}}
-					>
-						{modeOrder.map((mode) => (
-							<option key={mode} value={mode}>
-								{FIELD_MODE_LABELS[mode]}
-							</option>
-						))}
-					</select>
-				</div>
+				<TypePicker
+					doc={doc}
+					value={field.mode}
+					onChange={(mode) =>
+						onFieldChange({
+							mode,
+							variant: undefined,
+							...(staticArtwork && !isStaticFieldMode(mode) && field.speed === 0
+								? { speed: 22 }
+								: {}),
+						})
+					}
+				/>
 				{variants && (
 					<Segmented
 						label="Style"
@@ -248,7 +192,7 @@ export function FieldInspector({
 				<h2 id="gp-finish-title" className="gp-overline">
 					{staticArtwork ? "Finish" : "Motion & finish"}
 				</h2>
-				<div className="gp-ranges">
+				<div className={`gp-ranges ${staticArtwork ? "" : "gp-ranges--pair"}`}>
 					{!staticArtwork && (
 						<RangeField
 							label="Motion"

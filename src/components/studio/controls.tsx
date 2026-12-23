@@ -30,18 +30,22 @@ export function RangeField({
 	onCommit,
 }: RangeFieldProps) {
 	const id = useId();
-	const progress = ((value - min) / (max - min)) * 100;
+	const at = (point: number) => (point - min) / (max - min);
+	// A signed range such as an angle fills outward from zero, not from its minimum.
+	const origin = at(Math.min(max, Math.max(min, 0)));
+	const position = at(value);
 	const display = Number.isInteger(step) ? Math.round(value) : value.toFixed(1);
 
 	return (
-		<div className="gp-range">
-			<div className="gp-range__head">
-				<label htmlFor={id}>{label}</label>
-				<output htmlFor={id}>
-					{display}
-					{unit}
-				</output>
-			</div>
+		<div
+			className="gp-range"
+			style={
+				{
+					"--from": Math.min(origin, position),
+					"--to": Math.max(origin, position),
+				} as CSSProperties
+			}
+		>
 			<input
 				id={id}
 				type="range"
@@ -50,13 +54,17 @@ export function RangeField({
 				step={step}
 				value={value}
 				aria-valuetext={`${display}${unit}`}
-				style={{ "--progress": `${progress}%` } as CSSProperties}
 				onChange={(event) => onChange(Number(event.target.value), true)}
 				onPointerUp={onCommit}
 				onPointerCancel={onCommit}
 				onKeyUp={onCommit}
 				onBlur={onCommit}
 			/>
+			<label htmlFor={id}>{label}</label>
+			<output htmlFor={id}>
+				{display}
+				{unit}
+			</output>
 		</div>
 	);
 }

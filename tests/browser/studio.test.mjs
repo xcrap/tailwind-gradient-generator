@@ -38,6 +38,8 @@ const format = async (p, name) => {
 	// JSON is alone in its group, so it needs no second choice.
 	if (group !== "project") await click(p, name);
 };
+const gradientType = (p) =>
+	p.getByRole("group", { name: "Gradient type" }).locator("input:checked");
 const displayName = (p) => p.locator(".gp-dock__name").textContent();
 const code = (p) => p.locator(".gp-export textarea").inputValue();
 async function download(p, label) {
@@ -156,10 +158,7 @@ for (const engine of [chromium, webkit]) {
 				await click(p, "Adjust");
 				assert.ok((await inspector.isVisible()) && (await presets.isHidden()));
 				assert.deepEqual(await canvas.boundingBox(), initial);
-				assert.equal(
-					await p.getByLabel("Gradient type", { exact: true }).inputValue(),
-					"pattern",
-				);
+				assert.equal(await gradientType(p).inputValue(), "pattern");
 				const pane = await p.locator("aside").boundingBox();
 				assert.ok(
 					pane.x + pane.width <= initial.x ||
@@ -175,9 +174,7 @@ for (const engine of [chromium, webkit]) {
 					),
 				);
 			}
-			await p
-				.getByLabel("Gradient type", { exact: true })
-				.selectOption("still");
+			await p.locator(".gp-type").filter({ hasText: "Still" }).click();
 			await click(p, "Conic");
 			await click(p, "Presets");
 			assert.equal(await p.locator(".gp-preset").count(), 1);
@@ -186,6 +183,70 @@ for (const engine of [chromium, webkit]) {
 				await button(p, "Conic").getAttribute("aria-pressed"),
 				"true",
 			);
+		});
+
+		test("every gradient type is a tile, and touch keeps a colour and its lock apart", async (t) => {
+			const { page: p } = await setup(t);
+			await preset(p, "Paper moon");
+			await click(p, "Adjust");
+			assert.equal(await p.locator(".gp-type").count(), 12);
+			assert.equal(await gradientType(p).inputValue(), "glow");
+			await p.waitForFunction(
+				() => document.querySelectorAll(".gp-type__thumb img").length === 12,
+			);
+			await gradientType(p).press("ArrowRight");
+			assert.equal(await gradientType(p).inputValue(), "plane");
+			await button(p, "Undo").click();
+			assert.equal(await gradientType(p).inputValue(), "glow");
+			// No two names on a row may touch, even on the narrowest panel.
+			const gaps = await p.locator(".gp-type__name").evaluateAll((names) => {
+				const boxes = names.map((el) => {
+					const range = document.createRange();
+					range.selectNodeContents(el);
+					return range.getBoundingClientRect();
+				});
+				return boxes
+					.slice(1)
+					.flatMap((box, i) =>
+						Math.abs(box.top - boxes[i].top) < 8
+							? [box.left - boxes[i].right]
+							: [],
+					);
+			});
+			assert.equal(gaps.length, 10);
+			assert.ok(Math.min(...gaps) >= 2, gaps.join());
+
+			// The accent follows the artwork instead of staying one brand colour.
+			const accent = () =>
+				p.evaluate(() =>
+					document.documentElement.style.getPropertyValue("--gp-accent"),
+				);
+			const moon = await accent();
+			await preset(p, "Thin air");
+			assert.notEqual(await accent(), moon);
+			// Only Chromium can stand in for a finger here.
+			if (engine !== chromium) return;
+			const touch = await browser.newContext({
+				viewport: { width: 390, height: 844 },
+				isMobile: true,
+				hasTouch: true,
+			});
+			t.after(() => touch.close());
+			await touch.route("https://**/*", (route) => route.abort());
+			const phone = await touch.newPage();
+			await phone.goto(origin);
+			await click(phone, "Adjust");
+			const well = phone.locator(".gp-well").nth(1);
+			await well.scrollIntoViewIfNeeded();
+			const hits = await well.evaluate((el) => {
+				const { left, top, width } = el.getBoundingClientRect();
+				const at = (y) =>
+					document
+						.elementFromPoint(left + width / 2, top + y)
+						.closest("input, button").tagName;
+				return [at(4), at(44), at(52), at(88)];
+			});
+			assert.deepEqual(hits, ["INPUT", "INPUT", "BUTTON", "BUTTON"]);
 		});
 
 		for (const latestFirst of [true, false]) {
@@ -465,13 +526,7 @@ for (const engine of [chromium, webkit]) {
 				.getByRole("button", { name: "Open", exact: true })
 				.click();
 			assert.equal(await displayName(p), "Coast");
-			assert.equal(
-				await p
-					.getByLabel("Gradient type", { exact: true })
-					.locator("option:checked")
-					.textContent(),
-				"Light sheet",
-			);
+			assert.equal(await gradientType(p).inputValue(), "beam");
 		});
 
 		test("legacy layers reopen, retain accessible handles and export as vector SVG", async (t) => {
