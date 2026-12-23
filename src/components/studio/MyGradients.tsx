@@ -1,4 +1,4 @@
-import { Copy, FolderOpen, Upload, X } from "lucide-react";
+import { Copy, FolderOpen, Trash2, Upload, X } from "lucide-react";
 import {
 	useCallback,
 	useEffect,
@@ -18,6 +18,8 @@ import { availableName, groupVersions, parseGradient } from "./projects";
 import {
 	type GradientVersion,
 	loadVersions,
+	removeVersion,
+	restoreVersion,
 	type Snapshot,
 	saveVersion,
 } from "./storage";
@@ -28,6 +30,7 @@ interface Props {
 	presetId: string | null;
 	getSnapshot?: () => GradientDocument;
 	onOpen: (doc: GradientDocument, presetId: string | null) => void;
+	onOpenChange?: (open: boolean) => void;
 }
 
 function Preview({
@@ -158,14 +161,20 @@ function ProjectRow({
 	onOpen,
 	onCompare,
 	onDuplicate,
+	onDelete,
 }: {
 	versions: GradientVersion[];
 	onOpen: (snapshot: Snapshot) => void;
 	onCompare: (selected: GradientVersion, other?: GradientVersion) => void;
 	onDuplicate: (snapshot: Snapshot) => void;
+	onDelete: (version: GradientVersion, label: string) => void;
 }) {
 	const [selected, setSelected] = useState(versions[0].id);
 	const version = versions.find((item) => item.id === selected) ?? versions[0];
+	const target =
+		versions.length > 1
+			? `version ${versions.length - versions.indexOf(version)} of ${version.document.name}`
+			: version.document.name;
 	const { document: doc } = version;
 	const palette = doc.field?.palette ?? [
 		doc.background,
@@ -228,12 +237,27 @@ function ProjectRow({
 				>
 					<Copy size={16} aria-hidden="true" />
 				</button>
+				<button
+					type="button"
+					className="gp-icon-button"
+					aria-label={`Delete ${target}`}
+					title={versions.length > 1 ? "Delete this version" : "Delete"}
+					onClick={() => onDelete(version, target)}
+				>
+					<Trash2 size={16} aria-hidden="true" />
+				</button>
 			</div>
 		</li>
 	);
 }
 
-export function MyGradients({ doc, presetId, getSnapshot, onOpen }: Props) {
+export function MyGradients({
+	doc,
+	presetId,
+	getSnapshot,
+	onOpen,
+	onOpenChange,
+}: Props) {
 	const title = useId();
 	const dialog = useRef<HTMLDialogElement>(null);
 	const input = useRef<HTMLInputElement>(null);
@@ -243,6 +267,17 @@ export function MyGradients({ doc, presetId, getSnapshot, onOpen }: Props) {
 	const [name, setName] = useState("");
 	const [notice, setNotice] = useState("");
 	const [error, setError] = useState("");
+	const [deleted, setDeleted] = useState<{
+		version: GradientVersion;
+		label: string;
+	} | null>(null);
+	const undoDelete = useRef<HTMLButtonElement>(null);
+	const isOpen = current !== null;
+	useEffect(() => onOpenChange?.(isOpen), [isOpen, onOpenChange]);
+	// The row and its button are gone, so offer the way back next.
+	useEffect(() => {
+		if (deleted) undoDelete.current?.focus();
+	}, [deleted]);
 	const [comparison, setComparison] = useState<{
 		left: GradientVersion;
 		right?: GradientVersion;
@@ -259,6 +294,7 @@ export function MyGradients({ doc, presetId, getSnapshot, onOpen }: Props) {
 			setComparison(null);
 			setNotice("");
 			setError("");
+			setDeleted(null);
 			setImported(null);
 			setFile(file ?? null);
 		},
@@ -329,7 +365,31 @@ export function MyGradients({ doc, presetId, getSnapshot, onOpen }: Props) {
 		if (snapshot !== current) onOpen(snapshot.document, snapshot.presetId);
 	};
 
+	const remove = (version: GradientVersion, label: string) => {
+		setNotice("");
+		if (!removeVersion(version.id)) {
+			setError("Could not delete this gradient. Browser storage is disabled.");
+			return;
+		}
+		setError("");
+		setVersions(loadVersions());
+		setDeleted({ version, label });
+	};
+
+	const restore = () => {
+		if (!deleted) return;
+		if (!restoreVersion(deleted.version)) {
+			setError("Could not bring this gradient back. Browser storage is full.");
+			return;
+		}
+		setVersions(loadVersions());
+		setDeleted(null);
+		setNotice(`Restored ${deleted.label}.`);
+		dialog.current?.focus();
+	};
+
 	const save = (snapshot: Snapshot, projectName: string, andOpen = false) => {
+		setDeleted(null);
 		const next = {
 			document: { ...snapshot.document, name: projectName },
 			presetId: snapshot.presetId,
@@ -368,6 +428,7 @@ export function MyGradients({ doc, presetId, getSnapshot, onOpen }: Props) {
 			{createPortal(
 				<dialog
 					ref={dialog}
+					tabIndex={-1}
 					className="gp-dialog gp-project-dialog"
 					aria-labelledby={title}
 					onClose={() => {
@@ -499,6 +560,19 @@ export function MyGradients({ doc, presetId, getSnapshot, onOpen }: Props) {
 											{notice}
 										</p>
 									)}
+									{deleted && (
+										<div className="gp-project-deleted">
+											<p role="status">Deleted {deleted.label}.</p>
+											<button
+												ref={undoDelete}
+												type="button"
+												className="gp-button"
+												onClick={restore}
+											>
+												Undo delete
+											</button>
+										</div>
+									)}
 									{!file && (
 										<>
 											<h3 className="gp-overline">
@@ -526,6 +600,7 @@ export function MyGradients({ doc, presetId, getSnapshot, onOpen }: Props) {
 																	),
 																)
 															}
+															onDelete={remove}
 															onCompare={(left, right) => {
 																setComparison({ left, right });
 																dialog.current?.scrollTo(0, 0);

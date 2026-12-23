@@ -130,6 +130,7 @@ export function validateField(value: Record<string, unknown>): GradientField {
 		"#f1f8fb",
 	];
 	return {
+		...(value.look === 2 ? { look: 2 as const } : {}),
 		mode,
 		...(variants.includes(value.variant as string)
 			? { variant: value.variant as FieldVariant }

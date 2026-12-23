@@ -48,6 +48,26 @@ export function saveDraft(draft: StoredDraft): boolean {
 	return write(DRAFT_KEY, draft);
 }
 
+/** Moves the current draft into the list of versions, so the studio opens clean. */
+export function setDraftAside(): boolean {
+	const draft = loadDraft();
+	const document = draft ? validateDocument(draft.document) : null;
+	// Autosaved drafts already have a version, which shows once they are not current.
+	if (
+		draft &&
+		document &&
+		!(draft.revision && read(VERSION_PREFIX + draft.revision)) &&
+		!saveVersion({ document, presetId: draft.presetId }, true)
+	)
+		return false;
+	try {
+		window.localStorage.removeItem(DRAFT_KEY);
+		return true;
+	} catch {
+		return false;
+	}
+}
+
 export interface Snapshot {
 	document: GradientDocument;
 	presetId: string | null;
@@ -70,12 +90,19 @@ export function saveVersion(snapshot: Snapshot, recovered = false) {
 	return write(VERSION_PREFIX + version.id, version) ? version : null;
 }
 
-function removeVersion(id: string) {
+/** Returns false if the browser refused, in which case the copy remains. */
+export function removeVersion(id: string): boolean {
 	try {
 		window.localStorage.removeItem(VERSION_PREFIX + id);
+		return true;
 	} catch {
-		// If cleanup fails, the previous copy remains recoverable.
+		return false;
 	}
+}
+
+/** Puts back a version removed a moment ago, under its original id and date. */
+export function restoreVersion(version: GradientVersion): boolean {
+	return write(VERSION_PREFIX + version.id, version);
 }
 
 export function loadVersions(): GradientVersion[] {
@@ -165,4 +192,23 @@ export function loadFavorites(): string[] {
 
 export function saveFavorites(ids: string[]): boolean {
 	return write(FAVORITES_KEY, ids);
+}
+
+/** Changes one favorite in the saved list as it stands now. Another tab may have
+ * added to it since this one loaded, so never write back a list from memory. */
+export function saveFavorite(id: string, favorite: boolean): string[] | null {
+	const others = loadFavorites().filter((item) => item !== id);
+	const next = favorite ? [...others, id] : others;
+	return saveFavorites(next) ? next : null;
+}
+
+/** Reports favorites changed by other tabs. */
+export function watchFavorites(onChange: (ids: string[]) => void) {
+	const listen = (event: StorageEvent) => {
+		// The key is null when all storage was cleared.
+		if (event.key === FAVORITES_KEY || event.key === null)
+			onChange(loadFavorites());
+	};
+	window.addEventListener("storage", listen);
+	return () => window.removeEventListener("storage", listen);
 }

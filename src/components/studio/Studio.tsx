@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import {
 	type CSSProperties,
+	type MouseEvent,
 	useCallback,
 	useEffect,
 	useMemo,
@@ -52,7 +53,12 @@ import { DEFAULT_HEADLINE, HeadlineOverlay, HeadlinePanel } from "./Headline";
 import { type DocumentPatch, Inspector, type LayerPatch } from "./Inspector";
 import { MyGradients } from "./MyGradients";
 import { PresetLibrary } from "./PresetLibrary";
-import { loadDraft, loadFavorites, saveFavorites } from "./storage";
+import {
+	loadDraft,
+	loadFavorites,
+	saveFavorite,
+	watchFavorites,
+} from "./storage";
 import { useDraftAutosave } from "./useDraftAutosave";
 import { type Updater, useHistory } from "./useHistory";
 
@@ -125,7 +131,7 @@ export function Studio() {
 		presetId: initial.presetId,
 	}));
 	const { doc, presetId } = history.value;
-	const { set: setEntry, replace: replaceEntry, commit, undo, redo } = history;
+	const { set: setEntry, replace: replaceEntry, commit } = history;
 	const set = useCallback(
 		(update: Updater<GradientDocument>, transient = false) => {
 			setEntry((current) => {
@@ -140,15 +146,17 @@ export function Studio() {
 	const [activeId, setActiveId] = useState<string | null>(
 		initial.doc.layers[initial.doc.layers.length - 1]?.id ?? null,
 	);
-	const [favorites, setFavorites] = useState<string[]>(() =>
-		loadFavorites().filter((id) => PRESETS.some((preset) => preset.id === id)),
-	);
+	const [favorites, setFavorites] = useState(loadFavorites);
+	useEffect(() => watchFavorites(setFavorites), []);
 	const [showText, setShowText] = useState(false);
 	const [headline, setHeadline] = useState(DEFAULT_HEADLINE);
 	const headlineRef = useRef<HTMLParagraphElement>(null);
 	const previewControls = useRef<HTMLDivElement>(null);
 	const [locks, setLocks] = useState<boolean[]>(() => Array(6).fill(false));
 	const [focusMode, setFocusMode] = useState(false);
+	const focusExit = useRef<HTMLButtonElement>(null);
+	const focusOpener = useRef<HTMLButtonElement>(null);
+	const [projectsOpen, setProjectsOpen] = useState(false);
 	const [framed, setFramed] = useState(false);
 	const [exportDoc, setExportDoc] = useState<GradientDocument | null>(null);
 	const [tab, setTab] = useState<Panel>(initial.doc.field ? "presets" : "edit");
@@ -192,6 +200,33 @@ export function Studio() {
 				: current,
 		);
 	}, [replaceEntry]);
+
+	/** Steps through history without rewinding artwork that is still moving. */
+	const { undo: stepBack, redo: stepForward } = history;
+	const step = useCallback(
+		(move: () => void) => {
+			const phase = timeRef.current;
+			const before = doc.field;
+			move();
+			if (!playingRef.current || phase === null || !before) return;
+			replaceEntry((current) => {
+				const field = current.doc.field;
+				// A different picture keeps its own moment.
+				if (field?.mode !== before.mode || field.seed !== before.seed)
+					return current;
+				return {
+					...current,
+					doc: {
+						...current.doc,
+						field: { ...field, phase: phase % MAX_PHASE },
+					},
+				};
+			});
+		},
+		[doc.field, replaceEntry],
+	);
+	const undo = useCallback(() => step(stepBack), [step, stepBack]);
+	const redo = useCallback(() => step(stepForward), [step, stepForward]);
 
 	const getSnapshot = useCallback(
 		() => withLivePhase(doc),
@@ -354,19 +389,39 @@ export function Studio() {
 		[openDocument],
 	);
 
-	const toggleFavorite = useCallback((id: string) => {
-		setFavorites((current) => {
-			const next = current.includes(id)
-				? current.filter((item) => item !== id)
-				: [...current, id];
-			if (!saveFavorites(next)) {
-				toast.error("Favorites couldn't be saved", {
-					description: "They'll last until you close this tab.",
-				});
+	const toggleFavorite = useCallback(
+		(id: string) => {
+			const favorite = !favorites.includes(id);
+			const saved = saveFavorite(id, favorite);
+			if (saved) {
+				setFavorites(saved);
+				return;
 			}
-			return next;
-		});
-	}, []);
+			setFavorites((current) =>
+				favorite ? [...current, id] : current.filter((item) => item !== id),
+			);
+			toast.error("Favorites couldn't be saved", {
+				description: "They'll last until you close this tab.",
+			});
+		},
+		[favorites],
+	);
+
+	// Clean preview hides the button that opened it. Keep the keyboard with it.
+	useEffect(() => {
+		if (!focusMode) return;
+		focusExit.current?.focus({ preventScroll: true });
+		return () => {
+			requestAnimationFrame(() =>
+				focusOpener.current?.focus({ preventScroll: true }),
+			);
+		};
+	}, [focusMode]);
+	// Safari doesn't focus a button when it is clicked, so remember which it was.
+	const openCleanPreview = (event: MouseEvent<HTMLButtonElement>) => {
+		focusOpener.current = event.currentTarget;
+		setFocusMode(true);
+	};
 
 	const shuffle = () => {
 		set(randomizeDocument(getSnapshot(), locks));
@@ -419,7 +474,7 @@ export function Studio() {
 					type="button"
 					className="gp-expand-art"
 					aria-label="Expand artwork"
-					onClick={() => setFocusMode(true)}
+					onClick={openCleanPreview}
 				/>
 			)}
 			{showText && (
@@ -477,6 +532,7 @@ export function Studio() {
 							setTab("edit");
 						}}
 						getSnapshot={getSnapshot}
+						onOpenChange={setProjectsOpen}
 					/>
 					<button
 						type="button"
@@ -583,7 +639,7 @@ export function Studio() {
 				{field ? (
 					<FieldCanvas
 						doc={doc}
-						playing={playing && !exportDoc}
+						playing={playing && !exportDoc && !projectsOpen}
 						showHandles={tab === "edit" && !focusMode && !showText}
 						overlay={overlay}
 						onChange={updateField}
@@ -671,13 +727,14 @@ export function Studio() {
 							))}
 						</select>
 					</div>
-					<IconButton label="Clean preview" onClick={() => setFocusMode(true)}>
+					<IconButton label="Clean preview" onClick={openCleanPreview}>
 						<Maximize2 size={17} aria-hidden="true" />
 					</IconButton>
 				</div>
 			</div>
 			{focusMode && (
 				<button
+					ref={focusExit}
 					type="button"
 					className="gp-button gp-focus-exit"
 					onClick={() => setFocusMode(false)}
@@ -690,6 +747,7 @@ export function Studio() {
 			<ExportDialog
 				open={!!exportDoc}
 				doc={exportDoc ?? doc}
+				headline={showText && headline.text.trim() ? headline : undefined}
 				onClose={closeExport}
 			/>
 		</div>

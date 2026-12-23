@@ -1,9 +1,12 @@
 import { Toaster } from "sonner";
+import { ErrorScreen } from "./components/studio/ErrorScreen";
 import Index from "./pages/Index";
 
 const App = () => (
 	<>
-		<Index />
+		<ErrorScreen>
+			<Index />
+		</ErrorScreen>
 		<Toaster
 			theme="dark"
 			position="bottom-center"

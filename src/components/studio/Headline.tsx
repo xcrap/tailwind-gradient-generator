@@ -11,19 +11,15 @@ import {
 	drawSnapshot,
 	type GradientDocument,
 	isStaticFieldMode,
+	type Headline as Settings,
 	svgDataUrl,
+	shadeColor as tint,
 } from "@/lib/gradients";
-import { type Ink, minimumContrast } from "./contrast";
+import { type Ink, minimumContrast, type TextArea } from "./contrast";
 import { IconButton, RangeField, Segmented } from "./controls";
+import { READABLE, readableChoice } from "./readability";
 import "./headline.css";
 
-type Settings = {
-	text: string;
-	ink: Ink;
-	align: "left" | "center" | "right";
-	y: number;
-	opacity: number;
-};
 type PreviewProps = {
 	settings: Settings;
 	textRef: RefObject<HTMLParagraphElement | null>;
@@ -33,7 +29,14 @@ type PanelProps = PreviewProps & {
 	onChange: (next: Settings) => void;
 	onClose: () => void;
 };
-type Sample = { ratio: number; image: string; second: number; moving: boolean };
+type Sample = {
+	ratio: number;
+	image: string;
+	second: number;
+	moving: boolean;
+	/** Untinted frames, kept to work out the tint they need. */
+	frames: { image: ImageData; lines: TextArea[] }[];
+};
 export const DEFAULT_HEADLINE: Settings = {
 	text: "A softer\nkind of light.",
 	ink: "light",
@@ -42,8 +45,6 @@ export const DEFAULT_HEADLINE: Settings = {
 	opacity: 0,
 };
 
-const tint = (s: Settings) =>
-	`rgba(${s.ink === "light" ? "0,0,0" : "255,255,255"},${s.opacity / 100})`;
 const noop = () => {};
 
 export function HeadlineOverlay({ settings, textRef }: PreviewProps) {
@@ -136,10 +137,12 @@ async function sampleArtwork(
 		await legacy.decode();
 	}
 	let worst: Sample | null = null;
+	const frames: Sample["frames"] = [];
 	for (const second of moving ? [0, 2, 4, 6, 8, 10, 12] : [0]) {
 		if (field)
 			drawSnapshot(doc, field.phase + second * field.speed * 0.0065, w, h, ctx);
 		else ctx.drawImage(legacy, 0, 0, w, h);
+		frames.push({ image: ctx.getImageData(0, 0, w, h), lines });
 		ctx.fillStyle = tint(settings);
 		ctx.fillRect(0, 0, w, h);
 		const ratio = minimumContrast(
@@ -160,7 +163,7 @@ async function sampleArtwork(
 				line.bottom - line.top,
 			);
 		ctx.shadowBlur = 0;
-		worst = { ratio, second, moving, image: canvas.toDataURL() };
+		worst = { ratio, second, moving, image: canvas.toDataURL(), frames };
 	}
 	return worst;
 }
@@ -310,9 +313,18 @@ export function HeadlinePanel({
 					</p>
 				)}
 			</div>
+			{sample && sample.ratio < READABLE && (
+				<button
+					type="button"
+					className="gp-button"
+					onClick={() => patch(readableChoice(sample.frames, settings.ink))}
+				>
+					Make readable
+				</button>
+			)}
 			<p className="gp-note">
-				Estimated across the outlined text area. Text and overlay are for
-				preview only.
+				Estimated across the outlined text area. Export to HTML or React to take
+				the text with you.
 			</p>
 		</section>
 	);

@@ -825,6 +825,21 @@ kbd {
 	color: var(--gp-ink-3);
 	cursor: pointer;
 }
+/* Fingers need about 44 px. Grow the target and leave the drawing alone. */
+@media (pointer: coarse) {
+	.gp-preset__fav::after,
+	.gp-palette__lock::after {
+		content: "";
+		position: absolute;
+		inset: -8px;
+	}
+	.gp-palette__lock::after {
+		inset: -3px -3px -14px -14px;
+	}
+	.gp-well {
+		height: 84px;
+	}
+}
 .gp-preset__fav:hover {
 	background: var(--gp-hover);
 	color: white;
@@ -1666,4 +1681,27 @@ body [data-sonner-toaster] .gp-toast {
 	.gp-range input[type="range"] {
 		appearance: auto;
 	}
+}
+
+/* Shown in place of the studio if it crashes. */
+.gp-crash {
+	display: grid;
+	align-content: center;
+	justify-items: center;
+	gap: 14px;
+	min-height: 100dvh;
+	padding: 24px;
+	text-align: center;
+	text-wrap: balance;
+}
+.gp-crash h1 {
+	font-family: var(--gp-font-display);
+	font-size: 26px;
+	font-weight: 600;
+}
+.gp-crash__actions {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: center;
+	gap: 8px;
 }

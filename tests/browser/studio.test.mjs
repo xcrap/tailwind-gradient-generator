@@ -22,6 +22,22 @@ const preset = async (p, text) => {
 		await click(p, "Presets");
 	await p.locator(".gp-preset__apply").filter({ hasText: text }).click();
 };
+const GROUPS = {
+	site: /^Use on a site$/,
+	image: /^(Save an image|Image or video)$/,
+	project: /^Keep editing$/,
+};
+/** Picks a format in the export dialog, opening the group that holds it. */
+const format = async (p, name) => {
+	const group = ["PNG", "WebP", "SVG", "Looping MP4"].includes(name)
+		? "image"
+		: name === "JSON"
+			? "project"
+			: "site";
+	await p.getByRole("button", { name: GROUPS[group] }).click();
+	// JSON is alone in its group, so it needs no second choice.
+	if (group !== "project") await click(p, name);
+};
 const displayName = (p) => p.locator(".gp-dock__name").textContent();
 const code = (p) => p.locator(".gp-export textarea").inputValue();
 async function download(p, label) {
@@ -34,23 +50,26 @@ async function download(p, label) {
 		bytes: await readFile(await file.path()),
 	};
 }
-async function pixels(page, bytes) {
-	return page.evaluate(async (data) => {
-		const image = new Image();
-		image.src = `data:image/png;base64,${data}`;
-		await image.decode();
-		const canvas = document.createElement("canvas");
-		canvas.width = 64;
-		canvas.height = 32;
-		const ctx = canvas.getContext("2d");
-		ctx.drawImage(image, 0, 0, 64, 32);
-		const rgba = ctx.getImageData(0, 0, 64, 32).data;
-		return {
-			opaque: rgba.every((channel, i) => i % 4 !== 3 || channel === 255),
-			minimum: Math.min(...rgba),
-			size: [image.naturalWidth, image.naturalHeight],
-		};
-	}, bytes.toString("base64"));
+async function pixels(page, bytes, type = "png") {
+	return page.evaluate(
+		async ({ data, type }) => {
+			const image = new Image();
+			image.src = `data:image/${type};base64,${data}`;
+			await image.decode();
+			const canvas = document.createElement("canvas");
+			canvas.width = 64;
+			canvas.height = 32;
+			const ctx = canvas.getContext("2d");
+			ctx.drawImage(image, 0, 0, 64, 32);
+			const rgba = ctx.getImageData(0, 0, 64, 32).data;
+			return {
+				opaque: rgba.every((channel, i) => i % 4 !== 3 || channel === 255),
+				minimum: Math.min(...rgba),
+				size: [image.naturalWidth, image.naturalHeight],
+			};
+		},
+		{ data: bytes.toString("base64"), type },
+	);
 }
 
 for (const engine of [chromium, webkit]) {
@@ -228,12 +247,15 @@ for (const engine of [chromium, webkit]) {
 			await p.locator("summary").click();
 			await p.getByLabel("Export aspect ratio").selectOption("21:9");
 			await click(p, "Export");
-			await click(p, "PNG");
+			await format(p, "PNG");
 			await p.locator(".gp-png__preview img").waitFor();
 			await p.evaluate(() => {
 				window.oldGL = window.studioGL;
 				window.oldGL.getExtension("WEBGL_lose_context").loseContext();
 			});
+			// The first size is already captured. Another one needs graphics again.
+			await p.getByLabel("Size").selectOption("2560");
+			await p.locator(".gp-dialog__meta", { hasText: /2560.*B$/ }).waitFor();
 			const file = await download(p, "Download PNG");
 			assert.equal(
 				await p.evaluate(() => window.oldGL !== window.studioGL),
@@ -242,11 +264,11 @@ for (const engine of [chromium, webkit]) {
 			const sample = await pixels(p, file.bytes);
 			assert.equal(sample.opaque, true);
 			assert.ok(sample.minimum > 100);
-			assert.deepEqual(sample.size, [1920, 823]);
+			assert.deepEqual(sample.size, [2560, 1097]);
 			await click(p, "Close export");
 			await p.getByRole("slider", { name: "Position X" }).press("End");
 			await click(p, "Export");
-			await click(p, "PNG");
+			await format(p, "PNG");
 			const otherEdge = await download(p, "Download PNG");
 			const otherSample = await pixels(p, otherEdge.bytes);
 			assert.ok(otherSample.opaque && otherSample.minimum > 100);
@@ -261,7 +283,7 @@ for (const engine of [chromium, webkit]) {
 			for (const ratio of ["9:16", "4:5", "1:1", "16:10", "16:9", "21:9"]) {
 				await p.getByLabel("Export aspect ratio").selectOption(ratio);
 				await click(p, "Export");
-				await click(p, "PNG");
+				await format(p, "PNG");
 				const img = p.locator(".gp-png__preview img");
 				await img.waitFor();
 				const [x, y] = ratio.split(":").map(Number);
@@ -290,29 +312,31 @@ for (const engine of [chromium, webkit]) {
 			}
 		});
 
-		test("full code, separate PNG, and editable backgrounds match their labels", async (t) => {
+		test("full code, separate image, and CSS gradients match their labels", async (t) => {
 			const { page: p } = await setup(t);
 			await preset(p, "Daybreak paper");
 			await click(p, "Export");
 			await button(p, "Show full code").waitFor();
-			assert.match(
-				await p.locator(".gp-dialog__meta").textContent(),
-				/1280 × 800/,
-			);
 			assert.ok((await code(p)).length < 1000);
 			const css = (await download(p, "Download CSS")).bytes.toString();
-			const embedded = Buffer.from(
-				css.match(/base64,([A-Za-z0-9+/=]+)/)[1],
-				"base64",
+			const [, type, data] = css.match(
+				/data:image\/(webp|png);base64,([A-Za-z0-9+/=]+)/,
 			);
-			assert.deepEqual((await pixels(p, embedded)).size, [1280, 800]);
-			await click(p, "Separate PNG");
-			const asset = await download(p, "Download PNG");
+			const embedded = Buffer.from(data, "base64");
+			const [width, height] = (await pixels(p, embedded, type)).size;
+			assert.ok(Math.abs(width / height - 1.6) < 0.01);
+			// Safari cannot write WebP, so its images stay larger.
+			if (type === "webp") assert.ok(embedded.length < 400_000);
+			await click(p, "Separate image");
+			const asset = await download(
+				p,
+				type === "webp" ? "Download WebP" : "Download PNG",
+			);
 			assert.equal(asset.bytes.equals(embedded), true);
 			assert.ok((await code(p)).includes(asset.name));
-			await click(p, "Editable CSS");
+			await click(p, "CSS gradients");
 			for (const type of ["CSS", "Tailwind v4"]) {
-				await click(p, type);
+				await format(p, type);
 				assert.match(await code(p), /linear-gradient/);
 				assert.doesNotMatch(await code(p), /data:image/);
 				const preview = p
@@ -324,7 +348,7 @@ for (const engine of [chromium, webkit]) {
 					/linear-gradient/,
 				);
 			}
-			await click(p, "JSON");
+			await format(p, "JSON");
 			await p.keyboard.press("Control+z");
 			assert.equal(JSON.parse(await code(p)).name, "Daybreak paper");
 			await click(p, "Close export");
@@ -406,7 +430,7 @@ for (const engine of [chromium, webkit]) {
 			await button(p, "Duplicate Coast copy").waitFor();
 			await click(p, "Close projects");
 			await click(p, "Export");
-			await click(p, "JSON");
+			await format(p, "JSON");
 			const file = await download(p, "Download JSON");
 			await click(p, "Close export");
 			await p.evaluate((text) => {
@@ -489,7 +513,7 @@ for (const engine of [chromium, webkit]) {
 				target.x > board.x && target.x + target.width < board.x + board.width,
 			);
 			await click(p, "Export");
-			await click(p, "SVG");
+			await format(p, "SVG");
 			const svg = (await download(p, "Download SVG")).bytes.toString();
 			assert.match(svg, /<radialGradient/);
 			assert.doesNotMatch(svg, /data:image\/png/);
@@ -532,7 +556,7 @@ for (const engine of [chromium, webkit]) {
 			assert.equal((await palette())[0], first[0]);
 		});
 
-		test("headline reads moving and still backgrounds, previews tint and stays out of exports", async (t) => {
+		test("headline reads moving and still backgrounds, and travels only when asked", async (t) => {
 			const { page: p } = await setup(t);
 			await click(p, "Preview headline text");
 			await p.getByLabel("Your headline").fill("W".repeat(100));
@@ -559,9 +583,17 @@ for (const engine of [chromium, webkit]) {
 			await click(p, "Adjust");
 			await p.getByText("Still frame", { exact: true }).waitFor();
 			await click(p, "Export");
-			await click(p, "HTML");
+			await format(p, "HTML");
+			await p.getByText(/^Contrast stays at/).waitFor();
+			assert.match(await code(p), /<h1[^>]*>Atlantic morning<\/h1>/);
+			await p.getByLabel("Include the headline").uncheck();
+			await p.waitForFunction(
+				() =>
+					document
+						.querySelector(".gp-export textarea")
+						?.value.includes("Atlantic morning") === false,
+			);
 			const output = await code(p);
-			assert.doesNotMatch(output, /Atlantic morning/);
 			const exported = await p.context().newPage();
 			await exported.setContent(output);
 			await exported.waitForFunction(
@@ -590,10 +622,10 @@ for (const engine of [chromium, webkit]) {
 			assert.notEqual(await background(), original);
 			assert.match(await background(), /255, 0, 0/);
 			await click(p, "Export");
-			await click(p, "PNG");
+			await format(p, "PNG");
 			await p.locator(".gp-export__error").waitFor();
 			assert.ok(await button(p, "Download PNG").isDisabled());
-			await click(p, "JSON");
+			await format(p, "JSON");
 			assert.equal(JSON.parse(await code(p)).field.palette[0], "#ff0000");
 		});
 
@@ -633,6 +665,265 @@ for (const engine of [chromium, webkit]) {
 				width,
 			);
 			assert.ok((await phase()) >= start);
+		});
+
+		test("a headline over moving colour is exported with the tint it needs", async (t) => {
+			const { page: p } = await setup(t);
+			await preset(p, "Dusk fold");
+			await click(p, "Preview headline text");
+			await p.getByLabel("Your headline").fill("Morning, slowly");
+			await p.getByRole("slider", { name: "Dark overlay" }).press("Home");
+			await click(p, "Export");
+			for (const name of ["React", "HTML"]) {
+				await format(p, name);
+				const note = await p.getByText(/Contrast stays at/).textContent();
+				const [, tint] = note.match(/^Added a (\d+)% dark tint/);
+				assert.ok(Number(note.match(/([\d.]+):1/)[1]) >= 4.5);
+				await p.waitForFunction(
+					(value) =>
+						document
+							.querySelector(".gp-export textarea")
+							?.value.includes(`rgba(0, 0, 0, ${value})`),
+					Number(tint) / 100,
+				);
+				assert.match(await code(p), /Morning, slowly/);
+			}
+			await format(p, "SVG");
+			assert.equal(await p.getByLabel("Include the headline").count(), 0);
+		});
+
+		test("exported pages show a gradient while graphics are lost, then draw again", async (t) => {
+			const { page: p } = await setup(t);
+			await preset(p, "Paper moon");
+			await click(p, "Export");
+			await format(p, "HTML");
+			const page = await p.context().newPage();
+			await page.setContent(await code(p));
+			const drawn = () =>
+				page.waitForFunction(() => {
+					const canvas = document.querySelector("canvas");
+					const gl = canvas.getContext("webgl");
+					return (
+						canvas.width === innerWidth &&
+						canvas.style.opacity === "" &&
+						!gl.isContextLost() &&
+						gl.getParameter(gl.CURRENT_PROGRAM)
+					);
+				});
+			await drawn();
+			await page.evaluate(() => {
+				window.loss = document
+					.querySelector("canvas")
+					.getContext("webgl")
+					.getExtension("WEBGL_lose_context");
+				window.loss.loseContext();
+			});
+			await page.waitForFunction(
+				() => document.querySelector("canvas").style.opacity === "0",
+			);
+			assert.match(
+				await page
+					.locator("main")
+					.evaluate((el) => getComputedStyle(el).backgroundImage),
+				/radial-gradient/,
+			);
+			await page.evaluate(() => window.loss.restoreContext());
+			await drawn();
+		});
+
+		test("the looping video downloads as an MP4 whose ends meet", async (t) => {
+			const { page: p } = await setup(t);
+			await preset(p, "Opal current");
+			await click(p, "Export");
+			const h264 = await p.evaluate(
+				async () =>
+					typeof VideoEncoder === "function" &&
+					(
+						await VideoEncoder.isConfigSupported({
+							codec: "avc1.640033",
+							width: 1280,
+							height: 800,
+						})
+					).supported,
+			);
+			await p.getByRole("button", { name: GROUPS.image }).click();
+			if (!h264) {
+				t.skip("This browser build cannot encode H.264.");
+				return;
+			}
+			await click(p, "Looping MP4");
+			await p.getByLabel("Size").selectOption("1280");
+			await click(p, "6 seconds");
+			await click(p, "Make video");
+			await button(p, "Download MP4").waitFor({ timeout: 60000 });
+			const video = p.locator(".gp-export video");
+			await p.waitForFunction(
+				() => document.querySelector(".gp-export video").readyState > 1,
+			);
+			const { duration, size, grain, seam, across } = await video.evaluate(
+				async (el) => {
+					el.pause();
+					const canvas = document.createElement("canvas");
+					canvas.width = 160;
+					canvas.height = 100;
+					const ctx = canvas.getContext("2d", { willReadFrequently: true });
+					// Compression that softens the first frame shows as a pop.
+					const grain = () => {
+						ctx.drawImage(el, 560, 350, 160, 100, 0, 0, 160, 100);
+						const { data } = ctx.getImageData(0, 0, 160, 100);
+						let sum = 0;
+						for (let i = 4; i < data.length - 4; i += 4)
+							sum += Math.abs(2 * data[i] - data[i - 4] - data[i + 4]);
+						return sum / (data.length / 4);
+					};
+					const at = async (time) => {
+						await new Promise((resolve) => {
+							el.onseeked = resolve;
+							el.currentTime = time;
+						});
+						ctx.drawImage(el, 0, 0, 160, 100);
+						return ctx.getImageData(0, 0, 160, 100).data;
+					};
+					const difference = (a, b) =>
+						a.reduce((sum, v, i) => sum + Math.abs(v - b[i]), 0) / a.length;
+					const first = await at(0.001);
+					const opening = grain();
+					const quarter = await at(1.5);
+					const last = await at(el.duration - 0.01);
+					const closing = grain();
+					return {
+						duration: el.duration,
+						size: [el.videoWidth, el.videoHeight],
+						grain: opening / closing,
+						seam: difference(first, last),
+						across: difference(first, quarter),
+					};
+				},
+			);
+			assert.ok(Math.abs(duration - 6) < 0.05);
+			assert.deepEqual(size, [1280, 800]);
+			assert.ok(grain > 0.6 && grain < 1.6, `Grain changes by ${grain}`);
+			assert.ok(across > 4, `The artwork should move, not ${across}`);
+			assert.ok(seam < across / 4, `Ends differ by ${seam} of ${across}`);
+			const file = await download(p, "Download MP4");
+			assert.equal(file.name, "opal-current.mp4");
+			assert.equal(file.bytes.subarray(4, 8).toString(), "ftyp");
+		});
+
+		test("favorites chosen in two tabs are all kept", async (t) => {
+			const { page: a, open } = await setup(t);
+			const b = await open();
+			const heart = (p, name) => click(p, `Add ${name} to favorites`);
+			await heart(a, "Cobalt veil");
+			await heart(b, "Rosewater");
+			// Each tab hears about the other without a reload.
+			await button(a, "Remove Rosewater from favorites").waitFor();
+			await button(b, "Remove Cobalt veil from favorites").waitFor();
+			await a.bringToFront();
+			await click(a, "Remove Cobalt veil from favorites");
+			await button(b, "Add Cobalt veil to favorites").waitFor();
+			await b.reload();
+			await button(b, "Remove Rosewater from favorites").waitFor();
+			await button(b, "Add Cobalt veil to favorites").waitFor();
+		});
+
+		test("a saved gradient can be deleted and brought back", async (t) => {
+			const { page: p } = await setup(t);
+			await click(p, "My gradients");
+			for (const [name, save] of [
+				["Coast", "Save gradient"],
+				["Coast", "Save version"],
+			]) {
+				await p.getByLabel("Project name").fill(name);
+				await click(p, save);
+			}
+			await click(p, "Delete version 2 of Coast");
+			await p.getByText("Deleted version 2 of Coast.").waitFor();
+			await click(p, "Delete Coast");
+			await p.getByText("Deleted Coast.").waitFor();
+			assert.equal(await p.locator(".gp-project-row").count(), 0);
+			await p.waitForFunction(
+				() => document.activeElement?.textContent === "Undo delete",
+			);
+			await p.keyboard.press("Enter");
+			await button(p, "Delete Coast").waitFor();
+			await p.reload();
+			await click(p, "My gradients");
+			await click(p, "Delete Coast");
+			await p.reload();
+			await click(p, "My gradients");
+			await p.getByText("Saved projects (0)").waitFor();
+		});
+
+		test("the studio opens while web fonts are still loading", async (t) => {
+			const { page: p } = await setup(t);
+			const slow = await p.context().newPage();
+			await slow.route("https://fonts.googleapis.com/**", () => {});
+			await slow.goto(origin, { waitUntil: "commit" });
+			await slow.locator("canvas.gp-field-art").waitFor({ timeout: 5000 });
+			await button(slow, "Export").click({ trial: true, timeout: 5000 });
+		});
+
+		test("undo keeps moving artwork moving, and clean preview keeps the keyboard", async (t) => {
+			const { page: p } = await setup(t);
+			await preset(p, "Opal current");
+			await click(p, "Adjust");
+			await click(p, "Play motion");
+			const phase = () =>
+				p.locator("canvas").evaluate((canvas) => {
+					const gl = canvas.getContext("webgl");
+					const program = gl.getParameter(gl.CURRENT_PROGRAM);
+					return gl.getUniform(
+						program,
+						gl.getUniformLocation(program, "phase"),
+					);
+				});
+			await p.getByRole("slider", { name: "Position X" }).press("End");
+			await p.waitForTimeout(1200);
+			const before = await phase();
+			await click(p, "Undo");
+			await p.waitForTimeout(100);
+			assert.ok((await phase()) >= before);
+			await p.keyboard.press("Escape");
+			const opener = p.getByRole("button", { name: /clean preview/i }).first();
+			await opener.click();
+			await p.waitForFunction(() =>
+				document.activeElement?.classList.contains("gp-focus-exit"),
+			);
+			await p.keyboard.press("Enter");
+			await p.waitForFunction(() =>
+				/clean preview/i.test(
+					document.activeElement?.getAttribute("aria-label") ??
+						document.activeElement?.textContent ??
+						"",
+				),
+			);
+		});
+
+		test("a crash offers the draft back instead of an empty page", async (t) => {
+			const { page: p } = await setup(t, () => {
+				if (localStorage.getItem("break"))
+					IntersectionObserver.prototype.observe = () => {
+						throw new Error("Broken on purpose");
+					};
+			});
+			await preset(p, "Rosewater");
+			await p.waitForFunction(() =>
+				localStorage
+					.getItem("gradient-paradise:draft:v2")
+					?.includes("Rosewater"),
+			);
+			await p.evaluate(() => localStorage.setItem("break", "1"));
+			await p.reload({ waitUntil: "commit" });
+			await p.getByText("The studio stopped working").waitFor();
+			const file = await download(p, "Download draft");
+			assert.equal(JSON.parse(file.bytes.toString()).name, "Rosewater");
+			await p.evaluate(() => localStorage.removeItem("break"));
+			await click(p, "Start with a new gradient");
+			await p.locator("canvas.gp-field-art").waitFor();
+			assert.equal(await displayName(p), "Cobalt veil");
+			await click(p, "My gradients");
+			await button(p, "Delete Rosewater").waitFor();
 		});
 	});
 }

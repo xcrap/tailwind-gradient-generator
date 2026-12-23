@@ -16,9 +16,12 @@
 
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <!-- The page never waits for fonts: it opens in a system face and swaps. -->
     <link
       rel="stylesheet"
       href="https://fonts.googleapis.com/css2?family=Manrope:wght@400..700&family=Space+Grotesk:wght@400..700&display=swap"
+      media="print"
+      onload="this.media = 'all'"
     />
   </head>
 

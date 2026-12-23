@@ -22,6 +22,8 @@ export const FIELD_MODE_LABELS: Record<FieldMode, string> = {
 	still: "Still",
 	retro: "Retro",
 	pattern: "Patterns",
+	glow: "Glow",
+	plane: "Plane",
 };
 
 export type FieldPatch = Partial<GradientField>;
@@ -59,9 +61,26 @@ export function FieldInspector({
 	const variants = FIELD_VARIANTS[field.mode as keyof typeof FIELD_VARIANTS];
 	const staticArtwork = isStaticFieldMode(field.mode);
 	const modeOrder = [
-		...(["flow", "mesh", "still", "retro", "pattern"] as const),
+		...([
+			"glow",
+			"plane",
+			"flow",
+			"mesh",
+			"still",
+			"retro",
+			"pattern",
+		] as const),
 		...FIELD_MODES.filter(
-			(mode) => !["flow", "mesh", "still", "retro", "pattern"].includes(mode),
+			(mode) =>
+				![
+					"glow",
+					"plane",
+					"flow",
+					"mesh",
+					"still",
+					"retro",
+					"pattern",
+				].includes(mode),
 		),
 	];
 	const range =
@@ -141,7 +160,7 @@ export function FieldInspector({
 
 			<section className="gp-section" aria-labelledby="gp-shape-title">
 				<h2 id="gp-shape-title" className="gp-overline">
-					{staticArtwork || field.mode === "flow" || field.mode === "mesh"
+					{staticArtwork || ["flow", "mesh"].includes(field.mode)
 						? "Composition"
 						: "Light"}
 				</h2>
@@ -186,9 +205,7 @@ export function FieldInspector({
 					{!(field.mode === "still" && field.variant === "conic") && (
 						<RangeField
 							label={
-								field.mode === "retro" || field.mode === "pattern"
-									? "Scale"
-									: "Spread"
+								["retro", "pattern"].includes(field.mode) ? "Scale" : "Spread"
 							}
 							value={field.spread}
 							min={0}
@@ -253,6 +270,21 @@ export function FieldInspector({
 						onCommit={onCommit}
 					/>
 				</div>
+				{field.look !== 2 && !["glow", "plane"].includes(field.mode) && (
+					<>
+						<p className="gp-note">
+							Saved with the original look. The new look has smoother colour and
+							film grain.
+						</p>
+						<button
+							type="button"
+							className="gp-button"
+							onClick={() => onFieldChange({ look: 2 })}
+						>
+							Use the new look
+						</button>
+					</>
+				)}
 				{staticArtwork && (
 					<p className="gp-note">
 						A still composition, in the editor and in every export.

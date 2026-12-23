@@ -36,12 +36,16 @@ export const FIELD_MODES = [
 	"still",
 	"retro",
 	"pattern",
+	"glow",
+	"plane",
 ] as const;
 export type FieldMode = (typeof FIELD_MODES)[number];
 export const FIELD_VARIANTS = {
 	still: ["linear", "radial", "conic"],
 	retro: ["waves", "arches", "sunburst"],
 	pattern: ["checker", "dots", "stripes"],
+	glow: ["orb", "crescent", "eclipse", "arc"],
+	plane: ["fold", "threshold", "opening"],
 } as const;
 export type FieldVariant =
 	(typeof FIELD_VARIANTS)[keyof typeof FIELD_VARIANTS][number];
@@ -49,6 +53,9 @@ export function isStaticFieldMode(mode: FieldMode): boolean {
 	return mode === "still" || mode === "retro" || mode === "pattern";
 }
 export interface GradientField {
+	/** Renderer revision. Absent means the original look, so work saved before
+	 * smooth colour and film grain existed keeps rendering as it was approved. */
+	look?: 2;
 	mode: FieldMode;
 	variant?: FieldVariant;
 	palette: string[];
@@ -95,5 +102,16 @@ export interface GradientPreset {
 	description: string;
 	document: GradientDocument;
 }
-export type CodeFormat = "css" | "tailwind" | "svg" | "html" | "json";
-export type ExportFormat = CodeFormat | "png";
+export type CodeFormat = "css" | "tailwind" | "svg" | "html" | "react" | "json";
+export type ImageFormat = "webp" | "png";
+export type ExportFormat = CodeFormat | ImageFormat | "mp4";
+
+/** Text set over the artwork, with a tint between the two. */
+export interface Headline {
+	text: string;
+	ink: "light" | "dark";
+	align: "left" | "center" | "right";
+	/** Vertical position and tint strength, both 0 to 100. */
+	y: number;
+	opacity: number;
+}

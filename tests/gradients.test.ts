@@ -6,9 +6,9 @@ import {
 	createLayer,
 	DEFAULT_DOCUMENT,
 	exportCode,
-	FIELD_FRAGMENT,
 	FIELD_MODES,
 	FIELD_VARIANTS,
+	fieldFragment,
 	getDimensions,
 	isStaticFieldMode,
 	PRESETS,
@@ -178,7 +178,7 @@ test("animated HTML contains the shared shader and escapes project text", () => 
 	const doc = cloneDocument(DEFAULT_DOCUMENT);
 	doc.name = '</script><script>alert("injected")</script>';
 	const html = exportCode(doc, "html");
-	assert.ok(html.includes(JSON.stringify(FIELD_FRAGMENT)));
+	assert.ok(html.includes(JSON.stringify(fieldFragment(doc.field.mode))));
 	assert.equal((html.match(/<script>/g) || []).length, 1);
 	assert.match(html, /prefers-reduced-motion/);
 	assert.match(html, /requestAnimationFrame/);
@@ -225,11 +225,23 @@ test("standalone HTML keeps static styles still, including after a mode switch w
 			html.includes(`const animated=${!isStaticFieldMode(mode)};`),
 			mode,
 		);
-		assert.ok(html.includes(JSON.stringify(FIELD_FRAGMENT)), mode);
+		assert.ok(html.includes(JSON.stringify(fieldFragment(mode))), mode);
 		assert.deepEqual(JSON.parse(exportCode(doc, "json")).field.mode, mode);
 	}
 	const paused = cloneDocument(DEFAULT_DOCUMENT);
 	assert.ok(paused.field);
 	paused.field.speed = 0;
 	assert.match(exportCode(paused, "html"), /const animated=false;/);
+});
+
+test("work saved before look 2 keeps its original rendering until it opts in", () => {
+	const current = cloneDocument(DEFAULT_DOCUMENT);
+	assert.equal(validateDocument(current)?.field?.look, 2);
+	for (const look of [undefined, 1, 3, "2"]) {
+		const saved = { ...current, field: { ...current.field, look } };
+		const opened = validateDocument(JSON.parse(JSON.stringify(saved)));
+		assert.ok(opened?.field);
+		assert.equal("look" in opened.field, false);
+		assert.deepEqual(validateDocument(opened), opened);
+	}
 });

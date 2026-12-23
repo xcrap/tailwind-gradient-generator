@@ -11,6 +11,7 @@ import {
 import {
 	createFieldRenderer,
 	type FieldRenderer,
+	fallbackGradient,
 	type GradientDocument,
 	type GradientField,
 	isStaticFieldMode,
@@ -29,6 +30,9 @@ interface Props {
 	onTime: (phase: number) => void;
 }
 
+// Soft light looks the same with fewer pixels, and large screens have a lot of them.
+const MAX_PIXELS = 3_200_000;
+
 const clamp = (v: number, min: number, max: number) =>
 	Math.min(max, Math.max(min, v));
 
@@ -38,13 +42,7 @@ function fallbackStyle(doc: GradientDocument): CSSProperties {
 		const { variables, backgroundImage } = stillCss(doc);
 		return { ...variables, backgroundImage };
 	}
-	const stops = f.palette.join(", ");
-	const origin = `at ${f.x}% ${f.y}%`;
-	const backgroundImage =
-		f.mode === "mesh" || f.mode === "halo"
-			? `radial-gradient(circle ${origin}, ${stops})`
-			: `linear-gradient(${f.angle + 180}deg, ${stops})`;
-	return { backgroundImage };
+	return { backgroundImage: fallbackGradient(f) };
 }
 
 export function FieldCanvas({
@@ -67,9 +65,11 @@ export function FieldCanvas({
 	const animating =
 		playing && !error && !isStaticFieldMode(field.mode) && field.speed > 0;
 	const phase = useRef(field.phase);
+	const mode = useRef(field.mode);
 	// A document edit carries its own phase. Resizes and modal pauses keep the clock.
 	useLayoutEffect(() => {
 		phase.current = field.phase;
+		mode.current = field.mode;
 		onTime(field.phase);
 	}, [field, onTime]);
 
@@ -78,7 +78,7 @@ export function FieldCanvas({
 		if (!canvas) return;
 		const create = () => {
 			try {
-				renderer.current = createFieldRenderer(canvas);
+				renderer.current = createFieldRenderer(canvas, mode.current);
 				setError(false);
 			} catch {
 				setError(true);
@@ -108,7 +108,11 @@ export function FieldCanvas({
 				phase.current +=
 					Math.min((now - last) / 1000, 0.1) * (field.speed / 100) * 0.65;
 			last = now;
-			const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+			const dpr = Math.min(
+				window.devicePixelRatio || 1,
+				1.5,
+				Math.sqrt(MAX_PIXELS / Math.max(1, size.width * size.height)),
+			);
 			try {
 				renderer.current?.render(
 					doc,
