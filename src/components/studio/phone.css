@@ -1,0 +1,234 @@
+/* One control at a time on desktop would hide the overview, so the tool row
+ * and its filtering only apply to the phone layout. */
+.gp-tools {
+	display: none;
+}
+
+.gp-inspector > [data-tool] > .gp-section {
+	border-bottom: 1px solid var(--gp-line);
+}
+
+@media (max-width: 760px) and (min-height: 521px) {
+	.gp-app {
+		--gp-sheet: calc(264px + env(safe-area-inset-bottom, 0px));
+		grid-template-rows: 54px minmax(0, 1fr) 54px var(--gp-sheet);
+	}
+
+	/* Layered scenes have no tool row and still need a taller list. */
+	.gp-app:has(.gp-main[data-legacy]) {
+		grid-template-rows: 54px clamp(115px, 32dvh, 360px) 54px minmax(0, 1fr);
+	}
+
+	.gp-panel {
+		padding-bottom: env(safe-area-inset-bottom, 0px);
+	}
+
+	.gp-tabs {
+		margin-top: 8px;
+	}
+
+	/* ---------- Adjust ---------- */
+
+	.gp-inspector:has(.gp-tools) {
+		display: grid;
+		align-content: start;
+	}
+
+	.gp-tools {
+		position: sticky;
+		top: 0;
+		z-index: 2;
+		display: flex;
+		gap: 2px;
+		min-width: 0;
+		padding: 4px var(--gp-padding) 0;
+		overflow-x: auto;
+		overscroll-behavior-x: contain;
+		scrollbar-width: none;
+		background: var(--gp-solid);
+	}
+
+	/* Fade the last visible tool to show that the row scrolls. */
+	.gp-tools::after {
+		content: "";
+		position: sticky;
+		right: calc(var(--gp-padding) * -1);
+		flex: 0 0 36px;
+		margin-left: -36px;
+		background: linear-gradient(to right, transparent, var(--gp-solid));
+		pointer-events: none;
+	}
+
+	.gp-tools button {
+		flex: none;
+		height: 44px;
+		padding-inline: 13px;
+		border-radius: 10px;
+		font-size: 14px;
+		font-weight: 550;
+		color: var(--gp-ink-3);
+		touch-action: manipulation;
+		user-select: none;
+		-webkit-user-select: none;
+	}
+
+	.gp-tools button:last-child {
+		margin-right: 28px;
+	}
+
+	.gp-tools button[aria-pressed="true"] {
+		color: var(--gp-ink);
+		background: var(--gp-selected);
+	}
+
+	.gp-inspector [data-tool]:not([data-on]),
+	.gp-tools ~ .gp-section:not([data-on], :has([data-on])),
+	.gp-tools ~ .gp-section > .gp-overline,
+	.gp-tools ~ .gp-section > .gp-note,
+	.gp-tools ~ .gp-more > summary,
+	.gp-palette > .gp-section__head,
+	.gp-palette__hex {
+		display: none;
+	}
+
+	.gp-tools ~ .gp-section,
+	.gp-tools ~ [data-tool] > .gp-section {
+		padding-block: 8px 6px;
+		border-bottom: 0;
+	}
+
+	/* A lone slider sits mid-panel, where the thumb already is. */
+	.gp-tools ~ .gp-section:has(.gp-ranges) {
+		min-height: 156px;
+		align-content: center;
+	}
+
+	.gp-tools ~ .gp-more .gp-more__body {
+		padding-top: 0;
+		gap: 10px;
+	}
+
+	/* The tool row already names the picker. */
+	.gp-types legend {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip-path: inset(50%);
+	}
+
+	.gp-type__thumb {
+		aspect-ratio: 1.7;
+	}
+
+	.gp-tools ~ .gp-section :is(.gp-grid-2, .gp-ranges--pair) {
+		grid-template-columns: minmax(0, 1fr);
+		gap: 8px;
+	}
+
+	.gp-tools ~ .gp-section .gp-range {
+		height: 54px;
+		padding-inline: 16px;
+		border-radius: 10px;
+		font-size: 15px;
+	}
+
+	/* iOS only drags from the thumb, so give the finger room to land. */
+	.gp-tools ~ .gp-section .gp-range input[type="range"] {
+		--thumb: 48px;
+	}
+
+	.gp-palette {
+		gap: 8px;
+	}
+
+	.gp-palette .gp-button {
+		height: 40px;
+	}
+
+	.gp-palette__import .gp-input {
+		height: 40px;
+		font-size: 16px;
+	}
+
+	.gp-palette__grid,
+	.gp-palette__grid[data-portrait] {
+		display: flex;
+		overflow-x: auto;
+		overscroll-behavior-x: contain;
+		scrollbar-width: none;
+	}
+
+	.gp-palette__choice {
+		flex: 0 0 104px;
+	}
+
+	.gp-palette__choice img {
+		height: 66px;
+		object-fit: cover;
+	}
+
+	/* Nothing covers the artwork while a value changes. */
+	.gp-spark,
+	.gp-field-handles {
+		transition: opacity 120ms var(--gp-ease);
+	}
+
+	.gp-app:has(.gp-range input:active)
+		:is(.gp-spark, .gp-field-handles, .gp-shared) {
+		opacity: 0;
+	}
+
+	/* ---------- Presets ---------- */
+
+	.gp-library {
+		grid-template-rows: auto auto minmax(0, 1fr);
+		gap: 8px;
+		padding-top: 8px;
+	}
+
+	.gp-brandbar {
+		grid-column: 1 / -1;
+	}
+
+	.gp-brandbar__field input {
+		font-size: 16px;
+	}
+
+	.gp-brandbar__field input::placeholder {
+		font-size: 13px;
+	}
+
+	.gp-preset-list {
+		grid-auto-flow: column;
+		grid-auto-columns: 112px;
+		grid-template-columns: none;
+		align-content: start;
+		gap: 10px;
+		padding: 4px var(--gp-padding) 0;
+		overflow: auto hidden;
+		overscroll-behavior-x: contain;
+		scroll-padding: var(--gp-padding);
+		scroll-snap-type: x proximity;
+		scrollbar-width: none;
+	}
+
+	.gp-preset {
+		scroll-snap-align: start;
+	}
+
+	.gp-preset__name {
+		font-size: 12px;
+		line-height: 26px;
+	}
+
+	.gp-preset__fav {
+		right: -4px;
+	}
+}
+
+@media (max-width: 354px) {
+	.gp-brandbar__field label {
+		font-size: 12px;
+	}
+}

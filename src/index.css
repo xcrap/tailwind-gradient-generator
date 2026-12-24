@@ -9,12 +9,16 @@
 	--gp-hover: oklch(1 0 0 / 0.1);
 	--gp-line: oklch(1 0 0 / 0.1);
 	--gp-edge: oklch(1 0 0 / 0.26);
+	/* Chosen options look alike everywhere; the accent is left for actions. */
+	--gp-selected: #303038;
+	--gp-selected-edge: oklch(1 0 0 / 0.42);
 	--gp-ink: oklch(0.97 0.004 265);
 	--gp-ink-2: oklch(0.86 0.006 265);
 	--gp-ink-3: oklch(0.76 0.008 265);
-	--gp-accent: #c4b5fd;
-	--gp-accent-strong: #dbd3ff;
-	--gp-accent-ink: #1d1630;
+	/* Neutral defaults. Studio.tsx replaces them with the light of the artwork. */
+	--gp-accent: #e5e5e5;
+	--gp-accent-strong: #f8f8f8;
+	--gp-accent-ink: #181818;
 	--gp-danger: oklch(0.74 0.14 25);
 	--gp-radius: 16px;
 	--gp-radius-sm: 9px;
@@ -163,7 +167,7 @@ body {
 	color: var(--gp-ink);
 }
 .gp-tabs button[aria-pressed="true"] {
-	background: #303038;
+	background: var(--gp-selected);
 	color: white;
 	box-shadow:
 		inset 0 0 0 1px var(--gp-line),
@@ -302,8 +306,8 @@ kbd {
 
 .gp-section {
 	display: grid;
-	gap: 12px;
-	padding: 18px var(--gp-padding);
+	gap: 10px;
+	padding: 12px var(--gp-padding);
 	min-width: 0;
 	border-bottom: 1px solid var(--gp-line);
 }
@@ -350,52 +354,12 @@ kbd {
 	color: var(--gp-ink);
 }
 
-.gp-type-choice {
-	display: grid;
-	grid-template-columns: auto minmax(0, 1fr);
-	gap: 18px;
-	align-items: center;
-}
-.gp-type-choice .gp-select {
-	font-size: 13px;
-}
 .gp-section .gp-note {
 	line-height: 1.5;
 	text-wrap: pretty;
 }
 
-/* ---------- Palette wells ---------- */
-
-.gp-wells {
-	display: grid;
-	grid-template-columns: repeat(3, minmax(0, 1fr));
-	gap: 8px;
-}
-.gp-well {
-	position: relative;
-	height: 64px;
-	border-radius: 10px;
-	box-shadow:
-		inset 0 0 0 1px oklch(1 0 0 / 0.16),
-		0 0 0 1px oklch(0 0 0 / 0.25);
-	forced-color-adjust: none;
-	transition: transform 200ms var(--gp-ease);
-}
-.gp-well:hover {
-	transform: translateY(-1px);
-}
-.gp-well input {
-	position: absolute;
-	inset: 0;
-	width: 100%;
-	height: 100%;
-	opacity: 0;
-	cursor: pointer;
-}
-.gp-well:has(input:focus-visible) {
-	outline: 2px solid var(--gp-ink);
-	outline-offset: 2px;
-}
+/* ---------- Paired actions ---------- */
 
 .gp-pair {
 	display: grid;
@@ -403,87 +367,116 @@ kbd {
 	gap: 8px;
 }
 
-/* ---------- Range ---------- */
+/* ---------- Range ----------
+ * Name, value and track share one bar. The whole bar is the hit area and the
+ * track keeps the full width of the panel, in half the height.
+ */
 
 .gp-ranges {
 	display: grid;
-	gap: 14px;
+	gap: 5px;
+}
+.gp-ranges .gp-grid-2,
+.gp-ranges--pair {
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 5px;
 }
 
-.gp-range__head {
+.gp-range {
+	--range-inset: 4px;
+	position: relative;
 	display: flex;
+	align-items: center;
 	justify-content: space-between;
-	align-items: baseline;
-	margin-bottom: 2px;
+	gap: 6px;
+	height: 30px;
+	padding: 0 10px 3px;
+	border-radius: 6px;
+	background: var(--gp-raised);
+	overflow: clip;
 	font-size: 12.5px;
+	transition: background-color 160ms var(--gp-ease);
 }
-.gp-range__head label {
-	font-weight: 500;
+.gp-range::before {
+	content: "";
+	position: absolute;
+	inset-block: 0;
+	left: calc(var(--from) * 100%);
+	width: calc((var(--to) - var(--from)) * 100%);
+	background: oklch(1 0 0 / 0.11);
+}
+.gp-range:hover {
+	background: oklch(1 0 0 / 0.085);
+}
+/* The text sits above the track but lets the pointer through to it. */
+.gp-range :is(label, output) {
+	position: relative;
+	pointer-events: none;
+	white-space: nowrap;
+}
+.gp-range label {
+	font-weight: 550;
 	color: var(--gp-ink-2);
 }
-.gp-range__head output {
+.gp-range output {
 	font-variant-numeric: tabular-nums;
-	color: var(--gp-ink-3);
+	color: var(--gp-ink);
 }
 
+/* A wide invisible thumb keeps a comfortable grab area (iOS only drags from
+   the thumb); its centre carries a small tick below the text line, so the mark
+   never crosses a name or a value. The input runs past both ends to let the
+   tick reach the edges of the bar. */
 .gp-range input[type="range"] {
+	--thumb: 28px;
+	--overrun: calc(var(--thumb) / 2 - var(--range-inset));
+	--mark:
+		linear-gradient(var(--gp-ink), var(--gp-ink)) bottom / 3px 8px no-repeat;
 	appearance: none;
-	width: 100%;
-	height: 22px;
+	position: absolute;
+	inset-block: 0;
+	left: calc(-1 * var(--overrun));
+	width: calc(100% + 2 * var(--overrun));
+	height: 100%;
+	margin: 0;
 	background: transparent;
-	cursor: pointer;
-	accent-color: var(--gp-ink);
+	cursor: ew-resize;
 	touch-action: pan-y;
 }
 .gp-range input[type="range"]::-webkit-slider-runnable-track {
-	height: 2px;
-	border-radius: 2px;
-	background: linear-gradient(
-		to right,
-		var(--gp-ink) var(--progress, 0%),
-		oklch(1 0 0 / 0.3) var(--progress, 0%)
-	);
+	height: 100%;
+	background: transparent;
 }
 .gp-range input[type="range"]::-moz-range-track {
-	height: 2px;
-	border-radius: 2px;
-	background: oklch(1 0 0 / 0.3);
-}
-.gp-range input[type="range"]::-moz-range-progress {
-	height: 2px;
-	border-radius: 2px;
-	background: var(--gp-ink);
+	height: 100%;
+	background: transparent;
 }
 .gp-range input[type="range"]::-webkit-slider-thumb {
 	appearance: none;
-	width: 15px;
-	height: 15px;
-	margin-top: -6.5px;
-	border-radius: 50%;
-	background: var(--gp-ink);
+	width: var(--thumb);
+	height: 100%;
 	border: 0;
-	box-shadow: 0 1px 6px oklch(0 0 0 / 0.5);
+	border-radius: 0;
+	background: var(--mark);
 }
 .gp-range input[type="range"]::-moz-range-thumb {
-	width: 15px;
-	height: 15px;
-	border-radius: 50%;
-	background: var(--gp-ink);
+	width: var(--thumb);
+	height: 100%;
 	border: 0;
-	box-shadow: 0 1px 6px oklch(0 0 0 / 0.5);
+	border-radius: 0;
+	background: var(--mark);
 }
 .gp-range input[type="range"]:focus-visible {
 	outline: none;
 }
-.gp-range input[type="range"]:focus-visible::-webkit-slider-thumb {
-	box-shadow:
-		0 0 0 3px var(--gp-solid),
-		0 0 0 5px var(--gp-ink);
+.gp-range:has(input:focus-visible) {
+	outline: 2px solid var(--gp-ink);
+	outline-offset: 2px;
 }
-.gp-range input[type="range"]:focus-visible::-moz-range-thumb {
-	box-shadow:
-		0 0 0 3px var(--gp-solid),
-		0 0 0 5px var(--gp-ink);
+@media (hover: none) {
+	.gp-range {
+		height: 38px;
+	}
 }
 
 /* ---------- Progressive disclosure ---------- */
@@ -522,8 +515,8 @@ kbd {
 .gp-seed {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr) auto;
-	align-items: end;
-	gap: 10px;
+	align-items: center;
+	gap: 5px;
 }
 
 /* ---------- Legacy colour field ---------- */
@@ -606,9 +599,9 @@ kbd {
 	background: var(--gp-hover);
 }
 .gp-segmented button[aria-pressed="true"] {
-	background: var(--gp-accent);
-	border-color: var(--gp-accent);
-	color: var(--gp-accent-ink);
+	background: var(--gp-selected);
+	border-color: var(--gp-selected-edge);
+	color: var(--gp-ink);
 	font-weight: 650;
 }
 .gp-segmented--wrap .gp-segmented {
@@ -646,9 +639,9 @@ kbd {
 	color: var(--gp-ink);
 }
 .gp-chip[aria-pressed="true"] {
-	background: var(--gp-accent);
-	border-color: var(--gp-accent);
-	color: var(--gp-accent-ink);
+	background: var(--gp-selected);
+	border-color: var(--gp-selected-edge);
+	color: var(--gp-ink);
 	font-weight: 650;
 }
 
@@ -687,7 +680,7 @@ kbd {
 }
 .gp-filters .gp-button[aria-pressed="true"] {
 	color: var(--gp-accent);
-	background: rgb(196 181 253 / 10%);
+	background: color-mix(in oklab, var(--gp-accent) 11%, transparent);
 	border-color: var(--gp-accent);
 }
 .gp-search {
@@ -736,7 +729,7 @@ kbd {
 	display: grid;
 	grid-template-columns: repeat(2, minmax(0, 1fr));
 	align-content: start;
-	gap: 14px;
+	gap: 9px 14px;
 	overflow-y: auto;
 	overscroll-behavior: contain;
 	padding: 8px var(--gp-padding) 20px;
@@ -776,19 +769,6 @@ kbd {
 	object-fit: cover;
 	animation: gp-fade 240ms var(--gp-ease);
 }
-.gp-preset__check {
-	position: absolute;
-	top: 8px;
-	left: 8px;
-	background: var(--gp-ink);
-	color: var(--gp-bg);
-	width: 20px;
-	height: 20px;
-	display: grid;
-	place-items: center;
-	border-radius: 50%;
-	box-shadow: 0 1px 5px #0004;
-}
 .gp-preset__name {
 	font-size: 12.5px;
 	line-height: 28px;
@@ -824,6 +804,21 @@ kbd {
 	border-radius: 8px;
 	color: var(--gp-ink-3);
 	cursor: pointer;
+}
+/* Fingers need about 44 px. Grow the target and leave the drawing alone. */
+@media (pointer: coarse) {
+	.gp-preset__fav::after {
+		content: "";
+		position: absolute;
+		inset: -8px;
+	}
+}
+/* At rest only the favourites carry a heart, so they can be told apart. */
+@media (hover: hover) {
+	.gp-preset:not(:hover, :focus-within)
+		.gp-preset__fav:not([aria-pressed="true"]) {
+		opacity: 0;
+	}
 }
 .gp-preset__fav:hover {
 	background: var(--gp-hover);
@@ -1235,7 +1230,7 @@ kbd {
 }
 .gp-view-tools .gp-icon-button[aria-pressed="true"] {
 	color: var(--gp-accent);
-	background: rgb(196 181 253 / 12%);
+	background: color-mix(in oklab, var(--gp-accent) 14%, transparent);
 	border-color: transparent;
 }
 .gp-size {
@@ -1663,7 +1658,38 @@ body [data-sonner-toaster] .gp-toast {
 	.gp-handle[data-active] {
 		outline: 3px solid Highlight;
 	}
-	.gp-range input[type="range"] {
-		appearance: auto;
+	.gp-range {
+		border: 1px solid CanvasText;
 	}
+	.gp-range::before {
+		background: Highlight;
+		opacity: 0.35;
+	}
+	.gp-range input[type="range"] {
+		--mark: linear-gradient(CanvasText, CanvasText) bottom / 4px 10px no-repeat;
+		forced-color-adjust: none;
+	}
+}
+
+/* Shown in place of the studio if it crashes. */
+.gp-crash {
+	display: grid;
+	align-content: center;
+	justify-items: center;
+	gap: 14px;
+	min-height: 100dvh;
+	padding: 24px;
+	text-align: center;
+	text-wrap: balance;
+}
+.gp-crash h1 {
+	font-family: var(--gp-font-display);
+	font-size: 26px;
+	font-weight: 600;
+}
+.gp-crash__actions {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: center;
+	gap: 8px;
 }

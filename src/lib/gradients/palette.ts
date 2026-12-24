@@ -48,7 +48,69 @@ export const pearl = [
 	"#e8e6db",
 	"#fbf5e9",
 ];
-export const FIELD_PALETTES = [cobalt, amber, rose, jade, lilac, pearl];
+// Quiet ramps: a near-neutral dark, one hue between, and a warm light.
+export const umber = [
+	"#141210",
+	"#29241f",
+	"#574b41",
+	"#9b8875",
+	"#d8c6ac",
+	"#fcf3e0",
+];
+export const aubergine = [
+	"#131019",
+	"#2a2534",
+	"#594e60",
+	"#98868d",
+	"#d9c4b4",
+	"#fdf2e0",
+];
+export const petrol = [
+	"#10171b",
+	"#212d32",
+	"#4a595c",
+	"#8d978f",
+	"#cccab6",
+	"#fbf3e0",
+];
+export const ember = [
+	"#1b1618",
+	"#352a2b",
+	"#6c5852",
+	"#a98f7f",
+	"#dcc5ac",
+	"#faf0df",
+];
+export const dusk = [
+	"#2a3044",
+	"#4b5167",
+	"#7d7d8e",
+	"#b3a7a8",
+	"#dccabc",
+	"#fbf1e2",
+];
+export const celadon = [
+	"#5d7068",
+	"#7f8f83",
+	"#9faa9a",
+	"#c0c8b5",
+	"#dee1d0",
+	"#fbf7ea",
+];
+export const FIELD_PALETTES = [
+	cobalt,
+	amber,
+	rose,
+	jade,
+	lilac,
+	pearl,
+	umber,
+	aubergine,
+	petrol,
+	ember,
+	dusk,
+	celadon,
+];
 
 export function shufflePalette(palette: string[], locks: boolean[]) {
 	const options = FIELD_PALETTES.filter((candidate) =>

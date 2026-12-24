@@ -20,6 +20,39 @@ function position(value: number, softness: number) {
 	return (lo + hi) / 2;
 }
 
+const swatch = (index: number) => `var(--colour-${index + 1})`;
+const mix = (from: string, to: string, amount: number) =>
+	amount === 0
+		? from
+		: `color-mix(in oklab, ${from}, ${to} ${percent(amount)})`;
+
+function easedColor(at: number) {
+	const slot = Math.floor(at);
+	return mix(swatch(slot), swatch(slot + 1), smoothstep(at - slot));
+}
+
+// The same rounded ramp as rampLab() in the shader. Every weight is positive,
+// so nested color-mix() reproduces it and each swatch stays a live variable.
+function smoothColor(at: number) {
+	const end = Math.min(at, 5 - at) * 2;
+	if (end < 1) {
+		const amount = end * end * (1 - end / 2);
+		return at < 2.5
+			? mix(swatch(0), swatch(1), amount)
+			: mix(swatch(5), swatch(4), amount);
+	}
+	const near = Math.min(4, Math.round(at));
+	const x = at - near;
+	const before = (0.5 - x) ** 2 / 2;
+	const after = (0.5 + x) ** 2 / 2;
+	const sides = mix(
+		swatch(near - 1),
+		swatch(near + 1),
+		after / (before + after),
+	);
+	return mix(sides, swatch(near), 1 - before - after);
+}
+
 /** Editable approximation of the Still shader. Preserve palette variables in
  * every interpolated stop so changing one colour updates its entire ramp. */
 export function stillCss(doc: GradientDocument) {
@@ -52,19 +85,16 @@ export function stillCss(doc: GradientDocument) {
 		direction = `${field.angle + 180}deg`;
 	}
 
+	const smooth = field.look === 2;
 	const variables = Object.fromEntries(
 		field.palette.map((color, i) => [`--colour-${i + 1}`, color]),
 	);
 	const stops: { color: string; at: number }[] = [];
 	const samples = 6;
 	for (let step = 0; step <= 5 * samples; step++) {
-		const slot = 1 + Math.floor(step / samples);
-		const f = (step % samples) / samples;
-		const a = `var(--colour-${slot})`;
-		const color =
-			f === 0
-				? a
-				: `color-mix(in oklab, ${a}, var(--colour-${slot + 1}) ${percent(smoothstep(f))})`;
+		const color = smooth
+			? smoothColor(step / samples)
+			: easedColor(step / samples);
 		const t = position(step / (5 * samples), field.softness / 100);
 		stops.push({ color, at: offset + t * scale });
 	}

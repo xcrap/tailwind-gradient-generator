@@ -1,3 +1,4 @@
+import { findColors } from "../../lib/gradients/brand";
 import { validateDocument } from "../../lib/gradients/model";
 import type { GradientDocument } from "../../lib/gradients/types";
 
@@ -5,6 +6,8 @@ import type { GradientDocument } from "../../lib/gradients/types";
 // v1 drafts (layered scenes) stay untouched under their old key.
 const DRAFT_KEY = "gradient-paradise:draft:v2";
 const FAVORITES_KEY = "gradient-paradise:favorites:v1";
+const SHORTCUTS_KEY = "gradient-paradise:single-keys:v1";
+const BRAND_KEY = "gradient-paradise:brand:v1";
 const VERSION_PREFIX = "gradient-paradise:version:v1:";
 
 function read(key: string): unknown {
@@ -48,6 +51,26 @@ export function saveDraft(draft: StoredDraft): boolean {
 	return write(DRAFT_KEY, draft);
 }
 
+/** Moves the current draft into the list of versions, so the studio opens clean. */
+export function setDraftAside(): boolean {
+	const draft = loadDraft();
+	const document = draft ? validateDocument(draft.document) : null;
+	// Autosaved drafts already have a version, which shows once they are not current.
+	if (
+		draft &&
+		document &&
+		!(draft.revision && read(VERSION_PREFIX + draft.revision)) &&
+		!saveVersion({ document, presetId: draft.presetId }, true)
+	)
+		return false;
+	try {
+		window.localStorage.removeItem(DRAFT_KEY);
+		return true;
+	} catch {
+		return false;
+	}
+}
+
 export interface Snapshot {
 	document: GradientDocument;
 	presetId: string | null;
@@ -70,12 +93,19 @@ export function saveVersion(snapshot: Snapshot, recovered = false) {
 	return write(VERSION_PREFIX + version.id, version) ? version : null;
 }
 
-function removeVersion(id: string) {
+/** Returns false if the browser refused, in which case the copy remains. */
+export function removeVersion(id: string): boolean {
 	try {
 		window.localStorage.removeItem(VERSION_PREFIX + id);
+		return true;
 	} catch {
-		// If cleanup fails, the previous copy remains recoverable.
+		return false;
 	}
+}
+
+/** Puts back a version removed a moment ago, under its original id and date. */
+export function restoreVersion(version: GradientVersion): boolean {
+	return write(VERSION_PREFIX + version.id, version);
 }
 
 export function loadVersions(): GradientVersion[] {
@@ -104,6 +134,36 @@ export function loadVersions(): GradientVersion[] {
 		// Storage may be disabled or become inaccessible after opening the app.
 	}
 	return versions.sort((a, b) => b.savedAt - a.savedAt);
+}
+
+const artworkKey = (doc: GradientDocument) => {
+	const valid = validateDocument(doc);
+	return JSON.stringify(
+		valid && {
+			...valid,
+			aspectRatio: null,
+			field: valid.field && { ...valid.field, phase: 0 },
+		},
+	);
+};
+
+/** Ignores the animation frame and crop, which change without an edit. */
+export const sameArtwork = (a: GradientDocument, b: GradientDocument) =>
+	artworkKey(a) === artworkKey(b);
+
+/**
+ * Keep unsaved edits in My gradients before another document takes their
+ * place. `opened` is the artwork as it was before the edits, if known.
+ */
+export function stashEdits(current: Snapshot, opened: GradientDocument | null) {
+	const same = (other: GradientDocument) =>
+		sameArtwork(current.document, other);
+	if (
+		(opened && same(opened)) ||
+		loadVersions().some(({ document }) => same(document))
+	)
+		return "unchanged";
+	return saveVersion(current, true) ? "kept" : "failed";
 }
 
 /**
@@ -166,3 +226,34 @@ export function loadFavorites(): string[] {
 export function saveFavorites(ids: string[]): boolean {
 	return write(FAVORITES_KEY, ids);
 }
+
+/** Changes one favorite in the saved list as it stands now. Another tab may have
+ * added to it since this one loaded, so never write back a list from memory. */
+export function saveFavorite(id: string, favorite: boolean): string[] | null {
+	const others = loadFavorites().filter((item) => item !== id);
+	const next = favorite ? [...others, id] : others;
+	return saveFavorites(next) ? next : null;
+}
+
+/** Reports favorites changed by other tabs. */
+export function watchFavorites(onChange: (ids: string[]) => void) {
+	const listen = (event: StorageEvent) => {
+		// The key is null when all storage was cleared.
+		if (event.key === FAVORITES_KEY || event.key === null)
+			onChange(loadFavorites());
+	};
+	window.addEventListener("storage", listen);
+	return () => window.removeEventListener("storage", listen);
+}
+
+export const loadSingleKeys = () => read(SHORTCUTS_KEY) !== false;
+export const saveSingleKeys = (enabled: boolean) =>
+	write(SHORTCUTS_KEY, enabled);
+
+export function loadBrand(): string[] {
+	const value = read(BRAND_KEY);
+	return typeof value === "string" ? findColors(value) : [];
+}
+
+export const saveBrand = (colors: string[]) =>
+	write(BRAND_KEY, colors.join(" "));

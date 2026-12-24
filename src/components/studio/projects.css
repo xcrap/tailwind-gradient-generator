@@ -115,6 +115,18 @@
 	grid-template-rows: auto 1fr auto;
 	align-items: center;
 }
+.gp-project-deleted {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	padding: 8px 8px 8px 14px;
+	border: 1px solid var(--gp-line);
+	border-radius: var(--gp-radius-sm);
+}
+.gp-project-dialog:focus {
+	outline: none;
+}
 .gp-project-error {
 	color: var(--gp-danger);
 }

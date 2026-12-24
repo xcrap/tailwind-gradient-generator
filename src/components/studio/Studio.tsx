@@ -1,8 +1,10 @@
 import {
 	Blend,
+	Dices,
 	Download,
 	Frame,
 	LayoutGrid,
+	Link2,
 	Maximize2,
 	Minimize2,
 	Pause,
@@ -13,11 +15,13 @@ import {
 	SlidersHorizontal,
 	Type,
 	Undo2,
+	X,
 } from "lucide-react";
 import {
 	type CSSProperties,
 	useCallback,
 	useEffect,
+	useLayoutEffect,
 	useMemo,
 	useRef,
 	useState,
@@ -38,12 +42,13 @@ import {
 	remixDocument,
 	validateDocument,
 } from "@/lib/gradients";
+import { brandPalette } from "@/lib/gradients/brand";
+import { artworkAccent } from "./accent";
 import { Canvas } from "./Canvas";
 import { IconButton } from "./controls";
 import { ExportDialog } from "./ExportDialog";
 import { FieldCanvas } from "./FieldCanvas";
 import {
-	FIELD_MODE_LABELS,
 	type FieldDocumentPatch,
 	FieldInspector,
 	type FieldPatch,
@@ -52,9 +57,26 @@ import { DEFAULT_HEADLINE, HeadlineOverlay, HeadlinePanel } from "./Headline";
 import { type DocumentPatch, Inspector, type LayerPatch } from "./Inspector";
 import { MyGradients } from "./MyGradients";
 import { PresetLibrary } from "./PresetLibrary";
-import { loadDraft, loadFavorites, saveFavorites } from "./storage";
+import { recolor } from "./recolor";
+import { Shortcuts } from "./Shortcuts";
+import { decodeShare, encodeShare } from "./share";
+import {
+	loadBrand,
+	loadDraft,
+	loadFavorites,
+	loadSingleKeys,
+	sameArtwork,
+	saveBrand,
+	saveFavorite,
+	saveSingleKeys,
+	stashEdits,
+	watchFavorites,
+} from "./storage";
+import { FIELD_MODE_LABELS } from "./TypePicker";
+import "./share.css";
 import { useDraftAutosave } from "./useDraftAutosave";
 import { type Updater, useHistory } from "./useHistory";
+import "./phone.css";
 
 type Panel = "presets" | "edit";
 type EditorEntry = { doc: GradientDocument; presetId: string | null };
@@ -71,6 +93,9 @@ interface Initial {
 	doc: GradientDocument;
 	presetId: string | null;
 	restored: boolean;
+	/** Whether the page opened from a link, and whether that link worked. */
+	link: "none" | "invalid" | "ok";
+	hasDraft: boolean;
 }
 
 function hasChanges<T extends object>(current: T, patch: Partial<T>) {
@@ -89,18 +114,42 @@ function hasChanges<T extends object>(current: T, patch: Partial<T>) {
 function loadInitial(): Initial {
 	const draft = loadDraft();
 	const doc = draft ? validateDocument(draft.document) : null;
+	const shared = decodeShare(window.location.hash);
+	const link = shared.status;
+	const hasDraft = !!doc;
+	if (shared.status === "ok") {
+		return {
+			doc: shared.doc,
+			presetId: null,
+			restored: false,
+			link,
+			hasDraft,
+		};
+	}
 	if (doc) {
 		const presetId = PRESETS.some((p) => p.id === draft?.presetId)
 			? (draft?.presetId ?? null)
 			: null;
-		return { doc, presetId, restored: true };
+		return { doc, presetId, restored: true, link, hasDraft };
 	}
 	return {
 		doc: cloneDocument(DEFAULT_DOCUMENT),
 		presetId: DEFAULT_PRESET_ID,
 		restored: false,
+		link,
+		hasDraft,
 	};
 }
+
+const presetDocument = (id: string | null) =>
+	PRESETS.find((preset) => preset.id === id)?.document ?? null;
+
+const clearShareLink = () =>
+	window.history.replaceState(
+		null,
+		"",
+		window.location.pathname + window.location.search,
+	);
 
 function isTypingTarget(target: EventTarget | null) {
 	if (!(target instanceof HTMLElement)) return false;
@@ -111,8 +160,14 @@ function isTypingTarget(target: EventTarget | null) {
 	) {
 		return true;
 	}
-	return target instanceof HTMLInputElement && target.type !== "range";
+	return (
+		target instanceof HTMLInputElement &&
+		!["range", "radio", "checkbox", "color"].includes(target.type)
+	);
 }
+
+/** Controls that the space bar already operates. */
+const PRESSABLE = "button, a, summary, input[type=checkbox], input[type=color]";
 
 const prefersReducedMotion = () =>
 	typeof window !== "undefined" &&
@@ -125,7 +180,7 @@ export function Studio() {
 		presetId: initial.presetId,
 	}));
 	const { doc, presetId } = history.value;
-	const { set: setEntry, replace: replaceEntry, commit, undo, redo } = history;
+	const { set: setEntry, replace: replaceEntry, commit } = history;
 	const set = useCallback(
 		(update: Updater<GradientDocument>, transient = false) => {
 			setEntry((current) => {
@@ -140,18 +195,33 @@ export function Studio() {
 	const [activeId, setActiveId] = useState<string | null>(
 		initial.doc.layers[initial.doc.layers.length - 1]?.id ?? null,
 	);
-	const [favorites, setFavorites] = useState<string[]>(() =>
-		loadFavorites().filter((id) => PRESETS.some((preset) => preset.id === id)),
-	);
+	const [favorites, setFavorites] = useState(loadFavorites);
+	useEffect(() => watchFavorites(setFavorites), []);
 	const [showText, setShowText] = useState(false);
 	const [headline, setHeadline] = useState(DEFAULT_HEADLINE);
 	const headlineRef = useRef<HTMLParagraphElement>(null);
 	const previewControls = useRef<HTMLDivElement>(null);
-	const [locks, setLocks] = useState<boolean[]>(() => Array(6).fill(false));
+	const [brand, setBrand] = useState(loadBrand);
+	const branded = useMemo(
+		() => (brand.length ? brandPalette(brand) : null),
+		[brand],
+	);
+	const [locks, setLocks] = useState<boolean[]>(
+		() =>
+			doc.field?.palette.map((hex) => brand.includes(hex)) ??
+			Array(6).fill(false),
+	);
 	const [focusMode, setFocusMode] = useState(false);
+	const focusExit = useRef<HTMLButtonElement>(null);
+	const focusOpener = useRef<HTMLElement>(null);
+	const [projectsOpen, setProjectsOpen] = useState(false);
 	const [framed, setFramed] = useState(false);
 	const [exportDoc, setExportDoc] = useState<GradientDocument | null>(null);
-	const [tab, setTab] = useState<Panel>(initial.doc.field ? "presets" : "edit");
+	const [tab, setTab] = useState<Panel>(
+		initial.doc.field && initial.link !== "ok" ? "presets" : "edit",
+	);
+	const [viewingShared, setViewingShared] = useState(initial.link === "ok");
+	const [showNotice, setShowNotice] = useState(viewingShared);
 	const [playing, setPlaying] = useState(() => !prefersReducedMotion());
 
 	// The live phase is reported every frame by FieldCanvas; keep it out of state.
@@ -193,12 +263,71 @@ export function Studio() {
 		);
 	}, [replaceEntry]);
 
+	/** Steps through history without rewinding artwork that is still moving. */
+	const { undo: stepBack, redo: stepForward } = history;
+	const step = useCallback(
+		(move: () => void) => {
+			const phase = timeRef.current;
+			const before = doc.field;
+			move();
+			if (!playingRef.current || phase === null || !before) return;
+			replaceEntry((current) => {
+				const field = current.doc.field;
+				// A different picture keeps its own moment.
+				if (field?.mode !== before.mode || field.seed !== before.seed)
+					return current;
+				return {
+					...current,
+					doc: {
+						...current.doc,
+						field: { ...field, phase: phase % MAX_PHASE },
+					},
+				};
+			});
+		},
+		[doc.field, replaceEntry],
+	);
+	const undo = useCallback(() => step(stepBack), [step, stepBack]);
+	const redo = useCallback(() => step(stepForward), [step, stepForward]);
+
 	const getSnapshot = useCallback(
 		() => withLivePhase(doc),
 		[doc, withLivePhase],
 	);
+	const latest = useRef(history.value);
+	latest.current = history.value;
+	// The artwork as last opened. A restored draft may already contain edits.
+	const opened = useRef<GradientDocument | null>(null);
+	if (opened.current === null) {
+		const preset = initial.restored
+			? presetDocument(initial.presetId)
+			: initial.doc;
+		const inBrand = preset && recolor(preset, branded?.palette ?? null);
+		opened.current =
+			inBrand && sameArtwork(inBrand, initial.doc) ? inBrand : preset;
+	}
 	const openDocument = useCallback(
 		(next: GradientDocument, id: string | null) => {
+			const { doc: previous, presetId: previousId } = latest.current;
+			const stash = stashEdits(
+				{ document: withLivePhase(previous), presetId: previousId },
+				opened.current,
+			);
+			opened.current = next;
+			if (stash !== "unchanged") {
+				toast(
+					stash === "kept"
+						? `Kept your edited “${previous.name}”`
+						: `Replaced your edited “${previous.name}”`,
+					{
+						description:
+							stash === "kept"
+								? "Find it in My gradients."
+								: "Browser storage is full or disabled.",
+						action: { label: "Undo", onClick: undo },
+					},
+				);
+			}
 			timeRef.current = null;
 			setEntry({ doc: next, presetId: id });
 			setLocks(Array(6).fill(false));
@@ -206,7 +335,7 @@ export function Studio() {
 			setFocusMode(false);
 			window.scrollTo(0, 0);
 		},
-		[setEntry],
+		[setEntry, undo, withLivePhase],
 	);
 
 	const activeLayer =
@@ -230,7 +359,62 @@ export function Studio() {
 		}
 	}, [openDocument]);
 
-	useDraftAutosave(doc, presetId);
+	useDraftAutosave(doc, presetId, viewingShared);
+
+	/* ---------- Share links ---------- */
+
+	useEffect(() => {
+		if (initial.link === "invalid") {
+			clearShareLink();
+			toast.error("This share link is incomplete or damaged", {
+				description: "Ask for a new link. Your own work is untouched.",
+			});
+		}
+		// A link pasted into an open tab gets the same safe start as a new visit.
+		const onHash = () => {
+			if (decodeShare(window.location.hash).status !== "none")
+				window.location.reload();
+		};
+		window.addEventListener("hashchange", onHash);
+		return () => window.removeEventListener("hashchange", onHash);
+	}, [initial]);
+
+	// Playing, pausing or cropping is still viewing. The first edit makes it
+	// the visitor's own draft, and the link no longer describes it.
+	useEffect(() => {
+		if (!viewingShared || sameArtwork(doc, initial.doc)) return;
+		clearShareLink();
+		setViewingShared(false);
+		setShowNotice(false);
+	}, [doc, initial, viewingShared]);
+
+	const share = async () => {
+		const fragment = encodeShare(getSnapshot());
+		if (!fragment) {
+			toast.error("This project is too large for a link", {
+				description: "Export it as JSON to share the file.",
+			});
+			return;
+		}
+		const url = `${window.location.origin}${window.location.pathname}#${fragment}`;
+		if (navigator.share && window.matchMedia("(pointer: coarse)").matches) {
+			try {
+				await navigator.share({ title: doc.name, url });
+				return;
+			} catch (error) {
+				if (error instanceof DOMException && error.name === "AbortError")
+					return;
+			}
+		}
+		try {
+			await navigator.clipboard.writeText(url);
+			toast("Link copied", {
+				description: "Anyone with it can open and edit their own copy.",
+			});
+		} catch {
+			window.prompt("Copy this link", url);
+		}
+	};
 
 	/* ---------- Field edits ---------- */
 
@@ -349,34 +533,90 @@ export function Studio() {
 	/* ---------- Document-wide actions ---------- */
 
 	const applyPreset = useCallback(
-		(preset: GradientPreset) =>
-			openDocument(cloneDocument(preset.document), preset.id),
-		[openDocument],
+		(preset: GradientPreset) => {
+			openDocument(
+				cloneDocument(recolor(preset.document, branded?.palette ?? null)),
+				preset.id,
+			);
+			if (branded) setLocks(branded.locks);
+		},
+		[openDocument, branded],
 	);
 
-	const toggleFavorite = useCallback((id: string) => {
-		setFavorites((current) => {
-			const next = current.includes(id)
-				? current.filter((item) => item !== id)
-				: [...current, id];
-			if (!saveFavorites(next)) {
-				toast.error("Favorites couldn't be saved", {
-					description: "They'll last until you close this tab.",
-				});
-			}
-			return next;
-		});
-	}, []);
+	const changeBrand = useCallback(
+		(colors: string[]) => {
+			setBrand(colors);
+			saveBrand(colors);
+			const next = colors.length ? brandPalette(colors) : null;
+			setLocks(next?.locks ?? Array(6).fill(false));
+			const { doc: current } = latest.current;
+			if (!next || !current.field) return;
+			// Trying colours on an untouched preset is browsing, not an edit.
+			if (opened.current && sameArtwork(current, opened.current))
+				opened.current = recolor(current, next.palette);
+			updateField({ palette: next.palette });
+		},
+		[updateField],
+	);
 
+	const toggleFavorite = useCallback(
+		(id: string) => {
+			const favorite = !favorites.includes(id);
+			const saved = saveFavorite(id, favorite);
+			if (saved) {
+				setFavorites(saved);
+				return;
+			}
+			setFavorites((current) =>
+				favorite ? [...current, id] : current.filter((item) => item !== id),
+			);
+			toast.error("Favorites couldn't be saved", {
+				description: "They'll last until you close this tab.",
+			});
+		},
+		[favorites],
+	);
+
+	// Clean preview hides the button that opened it. Keep the keyboard with it.
+	useEffect(() => {
+		if (!focusMode) return;
+		focusExit.current?.focus({ preventScroll: true });
+		return () => {
+			requestAnimationFrame(() =>
+				focusOpener.current?.focus({ preventScroll: true }),
+			);
+		};
+	}, [focusMode]);
+	// Safari doesn't focus a button when it is clicked, so remember which it was.
+	const openCleanPreview = (opener: Element | null) => {
+		focusOpener.current = opener instanceof HTMLElement ? opener : null;
+		setFocusMode(true);
+	};
+
+	// The artwork itself is the visible feedback, so only announce the change.
+	const [announcement, setAnnouncement] = useState("");
+	const announce = (message: string) =>
+		setAnnouncement((last) =>
+			last === message ? `${message}\u00A0` : message,
+		);
 	const shuffle = () => {
 		set(randomizeDocument(getSnapshot(), locks));
-		toast("Shuffled colours", { description: "Undo to step back." });
+		announce("Colours shuffled");
 	};
+	const remix = () => {
+		set(remixDocument(getSnapshot(), locks));
+		announce("Artwork remixed");
+	};
+	const allLocked = locks.every(Boolean);
 
 	const reset = () => {
 		const preset = PRESETS.find((item) => item.id === presetId);
-		const next = cloneDocument(preset ? preset.document : DEFAULT_DOCUMENT);
-		openDocument(next, preset?.id ?? DEFAULT_PRESET_ID);
+		const original = preset ? preset.document : DEFAULT_DOCUMENT;
+		openDocument(
+			cloneDocument(recolor(original, branded?.palette ?? null)),
+			preset?.id ?? DEFAULT_PRESET_ID,
+		);
+		if (branded) setLocks(branded.locks);
 		toast(`Reset to “${preset ? preset.name : DEFAULT_DOCUMENT.name}”`);
 	};
 
@@ -388,27 +628,75 @@ export function Studio() {
 	const openExport = () => setExportDoc(getSnapshot());
 	const closeExport = () => setExportDoc(null);
 
+	/* ---------- Keyboard ---------- */
+
+	const shortcuts = useRef<HTMLDialogElement>(null);
+	const [singleKeys, setSingleKeys] = useState(loadSingleKeys);
+	const moving = !!doc.field && !isStaticFieldMode(doc.field.mode);
+	const clicked = useRef<Element | null>(null);
+	const keys = useRef<(event: KeyboardEvent) => void>(() => {});
+	keys.current = (event) => {
+		if (event.key === "Tab") clicked.current = null;
+		if (document.querySelector("dialog[open]")) return;
+		if (event.key === "Escape" && focusMode) {
+			setFocusMode(false);
+			return;
+		}
+		if (isTypingTarget(event.target)) return;
+		const key = event.key.toLowerCase();
+		if (event.metaKey || event.ctrlKey) {
+			if (key === "z" || key === "y") {
+				event.preventDefault();
+				if (key === "z" && !event.shiftKey) undo();
+				else redo();
+			}
+			return;
+		}
+		if (event.altKey || event.repeat || !singleKeys) return;
+		if (key === " ") {
+			// Space still presses a control reached from the keyboard. After a
+			// mouse click it plays or pauses instead of clicking again.
+			const control =
+				event.target instanceof HTMLElement &&
+				event.target.closest<HTMLElement>(PRESSABLE);
+			if (control) {
+				if (control !== clicked.current) return;
+				control.blur();
+			}
+			event.preventDefault();
+			if (moving) togglePlaying();
+			return;
+		}
+		const action = {
+			s: allLocked ? undefined : shuffle,
+			r: remix,
+			f: () =>
+				focusMode
+					? setFocusMode(false)
+					: openCleanPreview(document.activeElement),
+			e: openExport,
+			l: share,
+			"?": () => shortcuts.current?.showModal(),
+		}[key];
+		if (!action) return;
+		event.preventDefault();
+		action();
+	};
 	useEffect(() => {
-		const onKey = (event: KeyboardEvent) => {
-			if (exportDoc || document.querySelector("dialog[open]")) return;
-			if (event.key === "Escape" && focusMode) {
-				setFocusMode(false);
-				return;
-			}
-			const mod = event.metaKey || event.ctrlKey;
-			if (!mod || focusMode || isTypingTarget(event.target)) return;
-			const key = event.key.toLowerCase();
-			if (key === "z" && !event.shiftKey) {
-				event.preventDefault();
-				undo();
-			} else if ((key === "z" && event.shiftKey) || key === "y") {
-				event.preventDefault();
-				redo();
-			}
+		const onKey = (event: KeyboardEvent) => keys.current(event);
+		const onPointer = (event: PointerEvent) => {
+			clicked.current =
+				event.target instanceof Element
+					? event.target.closest(PRESSABLE)
+					: null;
 		};
 		window.addEventListener("keydown", onKey);
-		return () => window.removeEventListener("keydown", onKey);
-	}, [undo, redo, focusMode, exportDoc]);
+		window.addEventListener("pointerdown", onPointer);
+		return () => {
+			window.removeEventListener("keydown", onKey);
+			window.removeEventListener("pointerdown", onPointer);
+		};
+	}, []);
 
 	const activePreset = PRESETS.find((item) => item.id === presetId);
 	const field = doc.field;
@@ -419,7 +707,7 @@ export function Studio() {
 					type="button"
 					className="gp-expand-art"
 					aria-label="Expand artwork"
-					onClick={() => setFocusMode(true)}
+					onClick={(event) => openCleanPreview(event.currentTarget)}
 				/>
 			)}
 			{showText && (
@@ -428,6 +716,17 @@ export function Studio() {
 		</>
 	);
 	const updateArtwork = field ? updateFieldDocument : updateDocument;
+	const palette = field?.palette;
+	// On the root rather than .gp-app: the projects dialog is portaled out of it.
+	useLayoutEffect(() => {
+		const accent = artworkAccent(
+			palette ?? doc.layers.flatMap(({ color, color2 }) => [color, color2]),
+		);
+		const { style } = document.documentElement;
+		style.setProperty("--gp-accent", accent.base);
+		style.setProperty("--gp-accent-strong", accent.strong);
+		style.setProperty("--gp-accent-ink", accent.ink);
+	}, [palette, doc.layers]);
 	const [ratioW, ratioH] = doc.aspectRatio.split(":").map(Number);
 	const subtitle = field
 		? FIELD_MODE_LABELS[field.mode]
@@ -469,6 +768,14 @@ export function Studio() {
 					</IconButton>
 				</div>
 				<div className="gp-files">
+					<Shortcuts
+						dialogRef={shortcuts}
+						enabled={singleKeys}
+						onEnabledChange={(enabled) => {
+							setSingleKeys(enabled);
+							saveSingleKeys(enabled);
+						}}
+					/>
 					<MyGradients
 						doc={doc}
 						presetId={presetId}
@@ -477,11 +784,22 @@ export function Studio() {
 							setTab("edit");
 						}}
 						getSnapshot={getSnapshot}
+						onOpenChange={setProjectsOpen}
 					/>
+					<button
+						type="button"
+						className="gp-button gp-share"
+						aria-label="Copy link"
+						title="Copy a link to this gradient (L)"
+						onClick={share}
+					>
+						<Link2 size={16} aria-hidden="true" /> <span>Copy link</span>
+					</button>
 					<button
 						type="button"
 						className="gp-button gp-button--primary gp-toolbar__export"
 						aria-label="Export"
+						title="Export (E)"
 						onClick={openExport}
 					>
 						<Download size={16} aria-hidden="true" /> Export
@@ -525,6 +843,9 @@ export function Studio() {
 					<PresetLibrary
 						activePresetId={presetId}
 						favorites={favorites}
+						brand={brand}
+						palette={branded?.palette ?? null}
+						onBrandChange={changeBrand}
 						onApply={applyPreset}
 						onToggleFavorite={toggleFavorite}
 					/>
@@ -550,12 +871,10 @@ export function Studio() {
 							field={field}
 							locks={locks}
 							onLocksChange={setLocks}
-							onRemix={() => set(remixDocument(getSnapshot(), locks))}
 							getSnapshot={getSnapshot}
 							onFieldChange={updateField}
 							onDocumentChange={updateFieldDocument}
 							onCommit={commit}
-							onShufflePalette={shuffle}
 						/>
 					) : (
 						<Inspector
@@ -583,7 +902,7 @@ export function Studio() {
 				{field ? (
 					<FieldCanvas
 						doc={doc}
-						playing={playing && !exportDoc}
+						playing={playing && !exportDoc && !projectsOpen}
 						showHandles={tab === "edit" && !focusMode && !showText}
 						overlay={overlay}
 						onChange={updateField}
@@ -601,6 +920,36 @@ export function Studio() {
 						onCommit={commit}
 					/>
 				)}
+				{showNotice && !focusMode && (
+					<section className="gp-shared" aria-label="Shared gradient">
+						<p>
+							<strong>Shared with you.</strong>{" "}
+							{initial.hasDraft
+								? "Your own draft is untouched."
+								: "Edit anything to make it yours."}
+						</p>
+						{initial.hasDraft && (
+							<button
+								type="button"
+								className="gp-button"
+								onClick={() => {
+									clearShareLink();
+									window.location.reload();
+								}}
+							>
+								Back to my draft
+							</button>
+						)}
+						<button
+							type="button"
+							className="gp-icon-button"
+							aria-label="Dismiss shared gradient notice"
+							onClick={() => setShowNotice(false)}
+						>
+							<X size={15} aria-hidden="true" />
+						</button>
+					</section>
+				)}
 			</main>
 
 			<div ref={previewControls} className="gp-dock">
@@ -608,6 +957,7 @@ export function Studio() {
 					{field && !isStaticFieldMode(field.mode) && (
 						<IconButton
 							label={playing ? "Pause motion" : "Play motion"}
+							shortcut="Space"
 							aria-pressed={playing}
 							onClick={togglePlaying}
 							className="gp-dock__play"
@@ -625,11 +975,6 @@ export function Studio() {
 					</p>
 				</div>
 				<div className="gp-view-tools">
-					{!field && (
-						<IconButton label="Shuffle colours" onClick={shuffle}>
-							<Shuffle size={16} aria-hidden="true" />
-						</IconButton>
-					)}
 					<IconButton
 						className="gp-view-tool"
 						label="Preview headline text"
@@ -671,13 +1016,44 @@ export function Studio() {
 							))}
 						</select>
 					</div>
-					<IconButton label="Clean preview" onClick={() => setFocusMode(true)}>
+					<IconButton
+						label="Clean preview"
+						shortcut="F"
+						onClick={(event) => openCleanPreview(event.currentTarget)}
+					>
 						<Maximize2 size={17} aria-hidden="true" />
 					</IconButton>
 				</div>
+				<div className="gp-spark">
+					<button
+						type="button"
+						className="gp-button"
+						aria-label="Shuffle colours"
+						title="New colours, same composition (S)"
+						onClick={shuffle}
+						disabled={allLocked}
+					>
+						<Shuffle size={15} aria-hidden="true" />
+						<span>Shuffle</span>
+					</button>
+					<button
+						type="button"
+						className="gp-button"
+						aria-label="Remix"
+						title="New colours and composition (R)"
+						onClick={remix}
+					>
+						<Dices size={16} aria-hidden="true" />
+						<span>Remix</span>
+					</button>
+				</div>
+				<p className="sr-only" role="status">
+					{announcement}
+				</p>
 			</div>
 			{focusMode && (
 				<button
+					ref={focusExit}
 					type="button"
 					className="gp-button gp-focus-exit"
 					onClick={() => setFocusMode(false)}
@@ -690,6 +1066,7 @@ export function Studio() {
 			<ExportDialog
 				open={!!exportDoc}
 				doc={exportDoc ?? doc}
+				headline={showText && headline.text.trim() ? headline : undefined}
 				onClose={closeExport}
 			/>
 		</div>

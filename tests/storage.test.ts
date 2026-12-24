@@ -3,8 +3,14 @@ import { test } from "node:test";
 import {
 	loadDraft,
 	loadFavorites,
+	loadVersions,
+	removeVersion,
+	restoreVersion,
 	saveDraft,
+	saveFavorite,
 	saveFavorites,
+	saveVersion,
+	setDraftAside,
 } from "../src/components/studio/storage";
 import { DEFAULT_DOCUMENT, validateDocument } from "../src/lib/gradients/index";
 
@@ -64,4 +70,83 @@ test("blocked or full browser storage fails gracefully", () => {
 		if (previous) Object.defineProperty(globalThis, "window", previous);
 		else Reflect.deleteProperty(globalThis, "window");
 	}
+});
+
+/** Runs with an in-memory localStorage, returning whatever it now holds. */
+function withStorage(run: (values: Map<string, string>) => void) {
+	const previous = Object.getOwnPropertyDescriptor(globalThis, "window");
+	const values = new Map<string, string>();
+	Object.defineProperty(globalThis, "window", {
+		configurable: true,
+		value: {
+			localStorage: {
+				get length() {
+					return values.size;
+				},
+				key: (index: number) => [...values.keys()][index] ?? null,
+				getItem: (key: string) => values.get(key) ?? null,
+				setItem: (key: string, value: string) => values.set(key, value),
+				removeItem: (key: string) => values.delete(key),
+			},
+		},
+	});
+	try {
+		run(values);
+	} finally {
+		if (previous) Object.defineProperty(globalThis, "window", previous);
+		else Reflect.deleteProperty(globalThis, "window");
+	}
+}
+
+test("a favorite is added to the saved list, not to an older copy of it", () => {
+	withStorage((values) => {
+		saveFavorites(["afterglow"]);
+		// Another tab adds one, and a newer version of the app adds one unknown here.
+		saveFavorites(["afterglow", "far-side", "from-the-future"]);
+		assert.deepEqual(saveFavorite("paper-moon", true), [
+			"afterglow",
+			"far-side",
+			"from-the-future",
+			"paper-moon",
+		]);
+		assert.deepEqual(saveFavorite("afterglow", false), [
+			"far-side",
+			"from-the-future",
+			"paper-moon",
+		]);
+		assert.equal(saveFavorite("paper-moon", true)?.length, 3);
+		assert.deepEqual(loadFavorites(), [
+			"far-side",
+			"from-the-future",
+			"paper-moon",
+		]);
+		assert.equal(values.size, 1);
+	});
+});
+
+test("a deleted version comes back with its id, date and picture", () => {
+	withStorage(() => {
+		const saved = saveVersion({ document: DEFAULT_DOCUMENT, presetId: null });
+		assert.ok(saved);
+		const [before] = loadVersions();
+		assert.ok(before);
+		assert.equal(removeVersion(before.id), true);
+		assert.deepEqual(loadVersions(), []);
+		assert.equal(restoreVersion(before), true);
+		assert.deepEqual(loadVersions(), [before]);
+	});
+});
+
+test("setting a draft aside clears it only once it is kept in My gradients", () => {
+	withStorage((values) => {
+		saveDraft({ document: DEFAULT_DOCUMENT, presetId: null });
+		assert.equal(setDraftAside(), true);
+		assert.equal(loadDraft(), null);
+		assert.equal(loadVersions().length, 1);
+		assert.deepEqual(
+			validateDocument(loadVersions()[0].document),
+			DEFAULT_DOCUMENT,
+		);
+		assert.equal(values.has("gradient-paradise:draft:v2"), false);
+	});
 });

@@ -6,12 +6,16 @@ import { createDraftWriter } from "./storage";
 export function useDraftAutosave(
 	doc: GradientDocument,
 	presetId: string | null,
+	/** Someone else's artwork is open and unedited, so leave the draft alone. */
+	viewingShared = false,
 ) {
 	const [write] = useState(() =>
 		createDraftWriter({ document: doc, presetId }),
 	);
 	const warned = useRef(false);
+	const replacesDraft = useRef(viewingShared);
 	useEffect(() => {
+		if (viewingShared) return;
 		const persist = () => {
 			const result = write({ document: doc, presetId });
 			if (result === "failed" && !warned.current) {
@@ -20,10 +24,17 @@ export function useDraftAutosave(
 					description: "Storage is full or disabled. Export to keep your work.",
 				});
 			} else if (result === "conflict") {
-				toast("Both drafts saved", {
-					description: "Find the other tab's version in My gradients.",
-				});
+				if (replacesDraft.current) {
+					toast("Your earlier draft is safe", {
+						description: "Find it in My gradients.",
+					});
+				} else {
+					toast("Both drafts saved", {
+						description: "Find the other tab's version in My gradients.",
+					});
+				}
 			}
+			if (result !== "unchanged") replacesDraft.current = false;
 		};
 		const flushWhenHidden = () => {
 			if (document.visibilityState === "hidden") persist();
@@ -36,5 +47,5 @@ export function useDraftAutosave(
 			window.removeEventListener("pagehide", persist);
 			document.removeEventListener("visibilitychange", flushWhenHidden);
 		};
-	}, [write, doc, presetId]);
+	}, [write, doc, presetId, viewingShared]);
 }

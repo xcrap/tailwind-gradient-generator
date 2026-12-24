@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 import {
 	ASPECT_RATIOS,
+	canEncodeWebp,
 	cloneDocument,
 	codeBlob,
 	createExportSession,
@@ -12,8 +13,9 @@ import {
 	exportDimensions,
 	exportFileName,
 	fieldDataUrl,
-	fieldPngBlob,
+	fieldImageBlob,
 	PRESETS,
+	tailwindName,
 } from "../src/lib/gradients/index";
 import { stillCss } from "../src/lib/gradients/still";
 
@@ -28,7 +30,7 @@ test("export metadata follows actual image widths and leaves responsive formats 
 		for (const format of ["css", "tailwind"] as const) {
 			assert.deepEqual(exportDimensions(doc, format), expected(1280));
 			assert.deepEqual(exportDimensions(doc, format, "linked"), expected(1280));
-			assert.equal(exportDimensions(doc, format, "editable"), null);
+			assert.equal(exportDimensions(doc, format, "native"), null);
 		}
 		assert.deepEqual(exportDimensions(doc, "svg"), expected(1920));
 		assert.deepEqual(
@@ -44,7 +46,7 @@ test("export metadata follows actual image widths and leaves responsive formats 
 	}
 });
 
-test("separate PNG names are identical in the download and both code formats", () => {
+test("separate image names are identical in the download and both code formats", () => {
 	const doc = { ...DEFAULT_DOCUMENT, name: "  Café #32 & 'Blue' " };
 	assert.equal(exportFileName(doc, "png"), "caf-32-blue.png");
 	for (const format of ["css", "tailwind"] as const) {
@@ -64,20 +66,30 @@ test("all Still variants generate editable CSS and Tailwind without WebGL", () =
 		assert.deepEqual(Object.values(variables), doc.field?.palette);
 		assert.ok(backgroundImage.startsWith(`${doc.field?.variant}-gradient(`));
 		for (const format of ["css", "tailwind"] as const) {
-			const code = exportCode(doc, format, "editable");
-			assert.ok(code.includes(backgroundImage));
-			assert.doesNotMatch(code, /data:image|NaN|undefined|--colour-7/);
-			for (const [name, color] of Object.entries(variables)) {
+			const code = exportCode(doc, format, "native");
+			const own = (css: string) =>
+				format === "css"
+					? css
+					: css.replaceAll("--colour-", `--color-${tailwindName(doc)}-`);
+			assert.ok(code.includes(own(backgroundImage)));
+			assert.doesNotMatch(
+				code,
+				/data:image|NaN|undefined|--colou?r-(\S*-)?7\b/,
+			);
+			for (const [variable, color] of Object.entries(variables)) {
+				const name = own(variable);
 				assert.ok(code.includes(`${name}: ${color}`));
 				assert.ok(code.includes(`var(${name})`));
 			}
-			assert.equal(
-				code.includes('class="relative w-full"'),
-				format === "tailwind",
-			);
+			assert.equal(code.includes("@utility bg-"), format === "tailwind");
 		}
 	}
-	assert.throws(() => exportCode(DEFAULT_DOCUMENT, "css", "editable"), /Still/);
+	const pattern = PRESETS.find((p) => p.document.field?.mode === "pattern");
+	assert.ok(pattern);
+	assert.throws(
+		() => exportCode(pattern.document, "css", "native"),
+		/soft gradient/,
+	);
 });
 
 test("native Still geometry accounts for canvas shape, centre, angle and the conic seam", () => {
@@ -85,6 +97,7 @@ test("native Still geometry accounts for canvas shape, centre, angle and the con
 	assert.ok(doc.field);
 	Object.assign(doc.field, {
 		mode: "still",
+		variant: "linear",
 		x: 25,
 		y: 50,
 		angle: 90,
@@ -167,21 +180,31 @@ test("snapshots retry once, fail closed, and reuse a valid frozen image across f
 		else Reflect.deleteProperty(globalThis, "document");
 	});
 
+	// Settle format detection first, so that only captures are counted.
+	assert.equal(canEncodeWebp(), false);
+	created = 0;
+	encoded = 0;
 	const session = createExportSession(DEFAULT_DOCUMENT);
 	const css = session.code("css");
 	assert.ok(css.includes(png));
 	assert.ok(session.code("tailwind").includes(png));
 	assert.equal(await codeBlob("css", css).text(), css);
-	assert.equal(await (await session.png(1280)).text(), "ABC");
+	assert.equal(await (await session.blob(1280)).text(), "ABC");
 	assert.equal(encoded, 1);
 	lost = true;
-	assert.equal(await (await fieldPngBlob(DEFAULT_DOCUMENT, 1920)).text(), "OK");
+	assert.equal(
+		await (await fieldImageBlob(DEFAULT_DOCUMENT, 1920)).text(),
+		"OK",
+	);
 	assert.equal(created, 2);
 	loseOnEncode = 1;
 	assert.equal(fieldDataUrl(DEFAULT_DOCUMENT, 160), png);
 	assert.equal(created, 3);
 	loseOnEncode = 2;
-	await assert.rejects(fieldPngBlob(DEFAULT_DOCUMENT, 1920), /capture failed/);
+	await assert.rejects(
+		fieldImageBlob(DEFAULT_DOCUMENT, 1920),
+		/capture failed/,
+	);
 	assert.equal(created, 4);
 	loseOnEncode = 2;
 	assert.throws(() => fieldDataUrl(DEFAULT_DOCUMENT, 1920), /capture failed/);
@@ -195,7 +218,16 @@ test("snapshots retry once, fail closed, and reuse a valid frozen image across f
 
 	// Isolate the exported script from all module scope and transpiler
 	// helpers. A static frame should still be drawn with reduced motion.
-	const canvas = { ...makeCanvas(), clientWidth: 321, clientHeight: 187 };
+	const listeners: Record<string, (event?: unknown) => void> = {};
+	const canvas = {
+		...makeCanvas(),
+		clientWidth: 321,
+		clientHeight: 187,
+		style: { opacity: "" },
+		addEventListener: (type: string, listener: () => void) => {
+			listeners[type] = listener;
+		},
+	};
 	const script = session
 		.code("html")
 		.match(/<script>([\s\S]*?)<\/script>/)?.[1];
@@ -210,4 +242,18 @@ test("snapshots retry once, fail closed, and reuse a valid frozen image across f
 		requestAnimationFrame: (draw: (now: number) => void) => draw(1),
 	});
 	assert.deepEqual([canvas.width, canvas.height], [321, 187]);
+
+	// A lost context shows the page behind it, asks for a new one and redraws.
+	let kept = false;
+	listeners.webglcontextlost({
+		preventDefault: () => {
+			kept = true;
+		},
+	});
+	assert.equal(kept, true);
+	assert.equal(canvas.style.opacity, "0");
+	canvas.width = 0;
+	listeners.webglcontextrestored();
+	assert.equal(canvas.style.opacity, "");
+	assert.equal(canvas.width, 321);
 });

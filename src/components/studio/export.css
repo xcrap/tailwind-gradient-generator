@@ -1,3 +1,8 @@
+/* Hold the top edge still, so the controls do not move when the content
+   below them changes height. */
+.gp-dialog.gp-export {
+	margin-top: max(12px, calc(50dvh - 410px));
+}
 /* Keep the title, preview and code within one scroll area. Pin the actions
    to its bottom edge while the user scrolls on short screens. */
 .gp-export.gp-dialog .gp-dialog__body {
@@ -32,17 +37,35 @@
 .gp-export .gp-dialog__actions {
 	flex-wrap: wrap;
 }
-.gp-export .gp-export__style {
-	border-top: 1px solid var(--gp-line);
-	padding-top: 12px;
+.gp-export__options {
+	display: grid;
+	gap: 10px;
+}
+.gp-export__row {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+}
+.gp-export__row .gp-label {
+	flex: 0 0 76px;
+	margin: 0;
+}
+.gp-export__row .gp-select {
+	max-width: 250px;
+}
+.gp-export .gp-code--empty {
+	flex: none;
+	min-height: 84px;
+	height: min(200px, 24dvh);
+	border: 1px solid var(--gp-line);
+	border-radius: 12px;
 }
 .gp-export .gp-code textarea {
 	min-height: 84px;
-	height: min(280px, 30dvh);
+	height: min(200px, 24dvh);
 	max-height: 48dvh;
-}
-.gp-export .gp-export__comparison + .gp-code textarea {
-	height: min(172px, 22dvh);
+	/* Long image data still wraps, but words stay whole. */
+	word-break: normal;
 }
 .gp-export__error {
 	display: flex;
@@ -52,40 +75,90 @@
 	color: var(--gp-danger);
 	font-size: 13px;
 }
-.gp-export__excerpt,
-.gp-export__width {
+.gp-export__warning {
+	font-size: 13px;
+	color: var(--gp-ink);
+	border-left: 2px solid var(--gp-accent);
+	padding-left: 10px;
+	text-wrap: pretty;
+}
+.gp-export__excerpt {
 	display: flex;
 	justify-content: space-between;
 	align-items: center;
 	gap: 12px;
 }
-.gp-export__width .gp-label {
-	margin: 0;
-}
-.gp-export__width .gp-select {
-	max-width: 250px;
+/* One height for a single preview and a comparison, so the controls below
+   stay put while someone tries each option. */
+.gp-export__stage {
+	--stage: min(27dvh, 226px);
+	--caption: 24px;
+	display: grid;
+	place-items: center;
+	height: var(--stage);
 }
 .gp-export .gp-png__preview {
-	--max-size: min(38dvh, 360px);
-	width: min(100%, calc(var(--max-size) * var(--export-ratio)));
+	width: min(100%, calc(var(--stage) * var(--export-ratio)));
 	max-height: none;
 	aspect-ratio: var(--export-ratio);
 }
-.gp-export .gp-png__preview img {
+.gp-export .gp-png__preview :is(img, video) {
 	object-fit: contain;
 }
+.gp-export .gp-png__preview {
+	position: relative;
+}
+.gp-export .gp-png__preview video {
+	display: block;
+	width: 100%;
+	height: 100%;
+}
+.gp-export__check {
+	display: flex;
+	align-items: center;
+	gap: 9px;
+	min-height: 26px;
+	font-size: 13px;
+	cursor: pointer;
+}
+.gp-export__check input {
+	width: 17px;
+	height: 17px;
+	accent-color: var(--gp-accent);
+}
+.gp-export__progress {
+	flex: 1 1 140px;
+	height: 6px;
+	border: 0;
+	border-radius: 6px;
+	overflow: hidden;
+	background: var(--gp-raised);
+	accent-color: var(--gp-accent);
+}
+.gp-export__progress::-webkit-progress-bar {
+	background: var(--gp-raised);
+}
+.gp-export__progress::-webkit-progress-value {
+	background: var(--gp-accent);
+	border-radius: 6px;
+}
 .gp-export__comparison {
-	display: grid;
 	grid-template-columns: repeat(2, minmax(0, 1fr));
+	align-items: start;
+	align-content: center;
 	gap: 14px;
 	text-align: center;
 }
+.gp-export__comparison figure {
+	width: 100%;
+}
 .gp-export__comparison .gp-png__preview {
-	--max-size: min(21dvh, 200px);
+	width: min(100%, calc((var(--stage) - var(--caption)) * var(--export-ratio)));
 }
 .gp-export__comparison figcaption {
 	color: var(--gp-ink-2);
 	font-size: 12px;
+	line-height: 18px;
 	margin-top: 6px;
 }
 @media (max-width: 560px), (max-height: 520px) {
@@ -109,25 +182,35 @@
 	.gp-export .gp-chip {
 		height: 31px;
 	}
+	.gp-export__stage {
+		--stage: min(22dvh, 180px);
+		/* Captions wrap onto a second line here. */
+		--caption: 42px;
+	}
+	.gp-export__row {
+		align-items: baseline;
+	}
+	.gp-export .gp-segmented button {
+		padding-inline: 4px;
+	}
 }
 @media (max-height: 520px) and (min-width: 600px) {
-	.gp-export .gp-dialog__body:has(.gp-export__width) {
+	.gp-export .gp-dialog__body {
 		display: grid;
-		grid-template-columns: 1fr 40%;
+		grid-template-columns: minmax(0, 1fr) 36%;
 		align-items: center;
 	}
-	.gp-export .gp-dialog__body:has(.gp-export__width) > * {
-		grid-column: 1;
-	}
-	.gp-export .gp-dialog__body:has(.gp-export__width) > .gp-png__preview {
-		grid-column: 2;
-		grid-row: 2 / span 3;
-		--max-size: 33dvh;
-	}
-	.gp-export
-		.gp-dialog__body:has(.gp-export__width)
-		> :is(.gp-dialog__head, .gp-dialog__foot, .gp-export__error) {
+	.gp-export .gp-dialog__body > * {
 		grid-column: 1 / -1;
+	}
+	.gp-export .gp-dialog__body > .gp-export__options {
+		grid-column: 1;
+		grid-row: 2;
+	}
+	.gp-export .gp-dialog__body > .gp-export__stage {
+		--stage: 44dvh;
+		grid-column: 2;
+		grid-row: 2;
 	}
 	.gp-export .gp-code textarea {
 		height: 23dvh;
