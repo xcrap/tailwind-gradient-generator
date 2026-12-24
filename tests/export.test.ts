@@ -97,6 +97,7 @@ test("native Still geometry accounts for canvas shape, centre, angle and the con
 	assert.ok(doc.field);
 	Object.assign(doc.field, {
 		mode: "still",
+		variant: "linear",
 		x: 25,
 		y: 50,
 		angle: 90,

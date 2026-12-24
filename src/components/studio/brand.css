@@ -1,0 +1,78 @@
+.gp-library {
+	grid-template-rows: auto auto auto minmax(0, 1fr);
+}
+
+.gp-brandbar {
+	display: grid;
+	gap: 6px;
+	margin-inline: var(--gp-padding);
+	min-width: 0;
+}
+
+.gp-brandbar__field {
+	position: relative;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	height: 36px;
+	padding-inline: 11px 34px;
+	border-radius: var(--gp-radius-sm);
+	border: 1px solid var(--gp-line);
+	font-size: 13px;
+}
+
+.gp-brandbar__field:hover {
+	border-color: var(--gp-edge);
+}
+
+.gp-brandbar__field:focus-within {
+	outline: 2px solid var(--gp-ink);
+	outline-offset: 2px;
+}
+
+.gp-brandbar__field[data-active] {
+	border-color: var(--gp-accent);
+	background: color-mix(in oklab, var(--gp-accent) 11%, transparent);
+}
+
+.gp-brandbar__field label {
+	flex: none;
+	font-weight: 500;
+	color: var(--gp-ink-2);
+}
+
+.gp-brandbar__field[data-active] label {
+	color: var(--gp-accent);
+}
+
+.gp-brandbar__field input {
+	flex: 1;
+	min-width: 0;
+	height: 100%;
+	background: transparent;
+	color: var(--gp-ink);
+	font: 12px var(--gp-font-code);
+	outline: none;
+}
+
+.gp-brandbar__field input::placeholder {
+	font-family: var(--gp-font-ui);
+	color: var(--gp-ink-3);
+}
+
+.gp-brandbar__dots {
+	display: flex;
+	flex: none;
+	forced-color-adjust: none;
+}
+
+.gp-brandbar__dots span {
+	width: 18px;
+	height: 18px;
+	border-radius: 50%;
+	box-shadow: 0 0 0 2px var(--gp-solid);
+}
+
+.gp-brandbar__dots span + span {
+	margin-left: -5px;
+}

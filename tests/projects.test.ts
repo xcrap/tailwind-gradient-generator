@@ -13,7 +13,12 @@ import {
 	saveDraft,
 	saveVersion,
 } from "../src/components/studio/storage";
-import { exportCode, PRESETS } from "../src/lib/gradients/index";
+import {
+	exportCode,
+	type GradientDocument,
+	PRESETS,
+	validateDocument,
+} from "../src/lib/gradients/index";
 
 function storage(t: TestContext) {
 	const original = Object.getOwnPropertyDescriptor(globalThis, "window");
@@ -41,7 +46,8 @@ function storage(t: TestContext) {
 }
 
 const [original, amber, rose] = PRESETS.slice(0, 3).map((preset) => ({
-	document: preset.document,
+	// The studio validates everything it opens, which also settles key order.
+	document: validateDocument(preset.document) as GradientDocument,
 	presetId: preset.id,
 }));
 

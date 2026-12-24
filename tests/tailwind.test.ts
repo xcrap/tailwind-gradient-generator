@@ -2,13 +2,15 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { compile } from "tailwindcss";
 import {
-	DEFAULT_DOCUMENT,
 	exportCode,
 	exportFileName,
 	type GradientDocument,
 	PRESETS,
 	tailwindName,
 } from "../src/lib/gradients/index";
+
+const COBALT = PRESETS.find((p) => p.id === "cobalt-veil")
+	?.document as GradientDocument;
 
 // Compile the export with Tailwind itself instead of matching strings.
 async function build(code: string, classes: string[]) {
@@ -23,7 +25,7 @@ async function build(code: string, classes: string[]) {
 }
 
 test("Tailwind output is a utility that built-in utilities can adjust", async () => {
-	const code = exportCode(DEFAULT_DOCUMENT, "tailwind", "linked");
+	const code = exportCode(COBALT, "tailwind", "linked");
 	const { css, order } = await build(code, [
 		"bg-cobalt-veil",
 		"md:bg-cobalt-veil",
@@ -38,13 +40,10 @@ test("Tailwind output is a utility that built-in utilities can adjust", async ()
 	for (const name of ["bg-red-500", "bg-contain", "bg-left"])
 		assert.ok(order.indexOf(name) > order.indexOf("bg-cobalt-veil"), name);
 	// Only the colours in use reach the stylesheet.
-	const last = DEFAULT_DOCUMENT.field?.palette[5];
+	const last = COBALT.field?.palette[5];
 	assert.ok(css.includes(`--color-cobalt-veil-6: ${last}`));
 	assert.doesNotMatch(css, /--color-cobalt-veil-2/);
-	assert.equal(
-		exportFileName(DEFAULT_DOCUMENT, "tailwind"),
-		"cobalt-veil.tailwind.css",
-	);
+	assert.equal(exportFileName(COBALT, "tailwind"), "cobalt-veil.tailwind.css");
 });
 
 test("Still gradients follow the theme palette", async () => {
@@ -62,7 +61,7 @@ test("Still gradients follow the theme palette", async () => {
 
 test("any project name gives a valid utility that leaves built-ins alone", async () => {
 	const named = (name: string): GradientDocument => ({
-		...DEFAULT_DOCUMENT,
+		...COBALT,
 		name,
 	});
 	for (const name of ["Cover", "Red 500", "Black", "Linear to r", "Top left"])
@@ -78,7 +77,7 @@ test("any project name gives a valid utility that leaves built-ins alone", async
 });
 
 test("layered projects compile without a palette", async () => {
-	const doc = { ...DEFAULT_DOCUMENT, field: undefined };
+	const doc = { ...COBALT, field: undefined };
 	const code = exportCode(doc, "tailwind");
 	assert.doesNotMatch(code, /@theme/);
 	const { css } = await build(code, ["bg-cobalt-veil"]);

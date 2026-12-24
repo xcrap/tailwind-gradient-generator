@@ -1,12 +1,4 @@
-import {
-	ArrowLeftRight,
-	Dices,
-	LayoutGrid,
-	Lock,
-	LockOpen,
-	Shuffle,
-	X,
-} from "lucide-react";
+import { ArrowLeftRight, LayoutGrid, Lock, LockOpen, X } from "lucide-react";
 import {
 	type CSSProperties,
 	useId,
@@ -15,12 +7,12 @@ import {
 	useState,
 } from "react";
 import { type GradientDocument, previewDataUrl } from "@/lib/gradients";
+import { brandPalette, findColors } from "@/lib/gradients/brand";
 import {
 	invertPalette,
 	paletteVariations,
 	pastePalette,
 } from "@/lib/gradients/palette";
-import { IconButton } from "./controls";
 import "./palette.css";
 
 const ROLES = ["Shadow", "Deep", "Mid", "Bright", "Glow", "Light"];
@@ -40,8 +32,6 @@ interface PaletteProps {
 	onLocksChange: (locks: boolean[]) => void;
 	onChange: (palette: string[], transient?: boolean) => void;
 	onCommit: () => void;
-	onShuffle: () => void;
-	onRemix: () => void;
 	getSnapshot: () => GradientDocument;
 }
 
@@ -57,8 +47,6 @@ export function Palette({
 	onLocksChange,
 	onChange,
 	onCommit,
-	onShuffle,
-	onRemix,
 	getSnapshot,
 }: PaletteProps) {
 	const titleId = useId();
@@ -81,7 +69,16 @@ export function Palette({
 			setError(parsed.error);
 			return;
 		}
-		if (!unchanged(parsed.palette)) onChange(parsed.palette);
+		// A few brand colours need a ramp around them. Filling Shadow and Deep
+		// would leave the previous artwork's colours in the rest.
+		const codes = input.trim().split(/[\s,;]+/);
+		if (codes.length <= 3 && !locks.some(Boolean)) {
+			// The # is optional here, but not when searching through prose.
+			const brand = codes.map((code) => code.replace(/^#?/, "#")).join(" ");
+			const built = brandPalette(findColors(brand));
+			if (!unchanged(built.palette)) onChange(built.palette);
+			onLocksChange(built.locks);
+		} else if (!unchanged(parsed.palette)) onChange(parsed.palette);
 		setInput("");
 		setError("");
 	};
@@ -120,21 +117,6 @@ export function Palette({
 				<span className="gp-note">
 					{ordered ? "shadow → light" : "six colour inks"}
 				</span>
-				<IconButton
-					label="Shuffle colours"
-					onClick={onShuffle}
-					disabled={allLocked}
-				>
-					<Shuffle size={15} aria-hidden="true" />
-				</IconButton>
-				<IconButton
-					label="Invert"
-					title="Reverse the order of unlocked colours"
-					onClick={() => onChange(inverted)}
-					disabled={unchanged(inverted)}
-				>
-					<ArrowLeftRight size={15} aria-hidden="true" />
-				</IconButton>
 			</div>
 			<ul className="gp-wells">
 				{palette.map((color, index) => {
@@ -204,11 +186,12 @@ export function Palette({
 				<button
 					type="button"
 					className="gp-button"
-					onClick={onRemix}
-					title="Remix composition and unlocked colours"
+					onClick={() => onChange(inverted)}
+					disabled={unchanged(inverted)}
+					title="Reverse the order of unlocked colours"
 				>
-					<Dices size={15} aria-hidden="true" />
-					Remix
+					<ArrowLeftRight size={14} aria-hidden="true" />
+					Invert
 				</button>
 			</div>
 			{activeChoices && (
@@ -266,7 +249,7 @@ export function Palette({
 					value={input}
 					disabled={allLocked}
 					placeholder="Paste HEX colours"
-					title="Paste one or more HEX colours to fill unlocked swatches in order"
+					title="Paste up to three HEX colours to build a palette around them, or more to fill swatches in order"
 					autoComplete="off"
 					spellCheck={false}
 					onPaste={(event) => {

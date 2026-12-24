@@ -3,7 +3,6 @@ import {
 	memo,
 	useDeferredValue,
 	useEffect,
-	useLayoutEffect,
 	useMemo,
 	useRef,
 	useState,
@@ -14,6 +13,8 @@ import {
 	PRESETS,
 	previewDataUrl,
 } from "@/lib/gradients";
+import { BrandColors } from "./BrandColors";
+import { recolor } from "./recolor";
 
 /* ---------- Thumbnails ----------
  * Rendered once each by the shared engine, one per idle slot, then cached
@@ -34,56 +35,86 @@ const idle = () =>
 		}
 	});
 
-function requestThumbnail(preset: GradientPreset): Promise<string | null> {
-	if (thumbCache.has(preset.id)) {
-		return Promise.resolve(thumbCache.get(preset.id) ?? null);
+const thumbKey = (preset: GradientPreset, palette: string[] | null) =>
+	palette ? `${preset.id}|${palette.join()}` : preset.id;
+
+function requestThumbnail(
+	preset: GradientPreset,
+	palette: string[] | null,
+	wanted: () => boolean,
+): Promise<string | null> {
+	const key = thumbKey(preset, palette);
+	if (thumbCache.has(key)) {
+		return Promise.resolve(thumbCache.get(key) ?? null);
 	}
-	let request = thumbRequests.get(preset.id);
+	let request = thumbRequests.get(key);
 	if (!request) {
 		request = thumbChain.then(async () => {
 			await idle();
+			// The colours changed while this one waited its turn.
+			if (!wanted()) {
+				thumbRequests.delete(key);
+				return null;
+			}
 			try {
 				const url = await previewDataUrl(
-					{ ...preset.document, grain: 0 },
+					{ ...recolor(preset.document, palette), grain: 0 },
 					THUMB_WIDTH,
 				);
-				thumbCache.set(preset.id, url || null);
+				thumbCache.set(key, url || null);
 			} catch {
-				thumbCache.set(preset.id, null);
+				thumbCache.set(key, null);
 			}
-			return thumbCache.get(preset.id) ?? null;
+			return thumbCache.get(key) ?? null;
 		});
 		thumbChain = request;
-		thumbRequests.set(preset.id, request);
+		thumbRequests.set(key, request);
 	}
 	return request;
 }
 
-function useThumbnail(preset: GradientPreset) {
+/** Keep the original thumbnails and those in the current brand colours. */
+function forgetThumbnails(palette: string[] | null) {
+	const suffix = palette ? `|${palette.join()}` : null;
+	for (const cache of [thumbCache, thumbRequests])
+		for (const key of cache.keys())
+			if (key.includes("|") && !(suffix && key.endsWith(suffix)))
+				cache.delete(key);
+}
+
+function useThumbnail(preset: GradientPreset, palette: string[] | null) {
 	const target = useRef<HTMLSpanElement>(null);
-	const [url, setUrl] = useState(() => thumbCache.get(preset.id) ?? null);
+	const key = thumbKey(preset, palette);
+	const [loaded, setLoaded] = useState({
+		key,
+		url: thumbCache.get(key) ?? null,
+	});
 	useEffect(() => {
 		const element = target.current;
-		if (!element || thumbCache.has(preset.id)) return;
+		if (!element) return;
+		if (thumbCache.has(key)) {
+			setLoaded({ key, url: thumbCache.get(key) ?? null });
+			return;
+		}
 		let live = true;
 		// Render only the visible rows and the next row in either direction.
 		const observer = new IntersectionObserver(
 			([entry]) => {
 				if (!entry.isIntersecting) return;
 				observer.disconnect();
-				requestThumbnail(preset).then((next) => {
-					if (live) setUrl(next);
+				requestThumbnail(preset, palette, () => live).then((url) => {
+					if (live) setLoaded({ key, url });
 				});
 			},
-			{ root: element.closest(".gp-preset-list"), rootMargin: "145px 0px" },
+			{ root: element.closest(".gp-preset-list"), rootMargin: "145px" },
 		);
 		observer.observe(element);
 		return () => {
 			live = false;
 			observer.disconnect();
 		};
-	}, [preset]);
-	return { url, target };
+	}, [preset, palette, key]);
+	return { url: loaded.key === key ? loaded.url : null, target };
 }
 
 /* ---------- Library ---------- */
@@ -93,6 +124,10 @@ const ALL = "All";
 interface PresetLibraryProps {
 	activePresetId: string | null;
 	favorites: string[];
+	brand: string[];
+	/** Six swatches built from `brand`, or null to show original colours. */
+	palette: string[] | null;
+	onBrandChange: (colors: string[]) => void;
 	onApply: (preset: GradientPreset) => void;
 	onToggleFavorite: (id: string) => void;
 }
@@ -100,9 +135,13 @@ interface PresetLibraryProps {
 export function PresetLibrary({
 	activePresetId,
 	favorites,
+	brand,
+	palette,
+	onBrandChange,
 	onApply,
 	onToggleFavorite,
 }: PresetLibraryProps) {
+	useEffect(() => forgetThumbnails(palette), [palette]);
 	const [query, setQuery] = useState("");
 	const [category, setCategory] = useState(ALL);
 	const deferredQuery = useDeferredValue(query);
@@ -110,18 +149,6 @@ export function PresetLibrary({
 	const list = useRef<HTMLUListElement>(null);
 
 	// Show the restored artwork without losing the browsing position on edits.
-	useLayoutEffect(() => {
-		const gallery = list.current;
-		const active = gallery?.querySelector("[data-active]");
-		if (
-			active &&
-			gallery &&
-			active.getBoundingClientRect().bottom >
-				gallery.getBoundingClientRect().bottom
-		)
-			active.scrollIntoView({ block: "start" });
-	}, []);
-
 	const results = useMemo(() => {
 		const needle = deferredQuery.trim().toLowerCase();
 		return PRESETS.filter((preset) => {
@@ -190,8 +217,10 @@ export function PresetLibrary({
 					Favorites
 				</button>
 			</div>
+			<BrandColors colors={brand} onChange={onBrandChange} />
 			<p className="sr-only" aria-live="polite">
 				{results.length} presets shown
+				{palette && " in your colours"}
 			</p>
 
 			{results.length === 0 ? (
@@ -219,6 +248,7 @@ export function PresetLibrary({
 						<PresetRow
 							key={preset.id}
 							preset={preset}
+							palette={palette}
 							active={preset.id === activePresetId}
 							favorite={favorites.includes(preset.id)}
 							onApply={onApply}
@@ -233,6 +263,7 @@ export function PresetLibrary({
 
 interface PresetRowProps {
 	preset: GradientPreset;
+	palette: string[] | null;
 	active: boolean;
 	favorite: boolean;
 	onApply: (preset: GradientPreset) => void;
@@ -241,16 +272,18 @@ interface PresetRowProps {
 
 const PresetRow = memo(function PresetRow({
 	preset,
+	palette,
 	active,
 	favorite,
 	onApply,
 	onToggleFavorite,
 }: PresetRowProps) {
-	const { url: thumbnail, target } = useThumbnail(preset);
-	const fallback = preset.document.field?.palette ?? [
-		preset.document.background,
-		preset.document.background,
-	];
+	const { url: thumbnail, target } = useThumbnail(preset, palette);
+	const fallback = palette ??
+		preset.document.field?.palette ?? [
+			preset.document.background,
+			preset.document.background,
+		];
 	return (
 		<li className="gp-preset" data-active={active ? "" : undefined}>
 			<button

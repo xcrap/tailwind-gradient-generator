@@ -101,10 +101,10 @@ for (const engine of [chromium, webkit]) {
 			});
 			await ctx.route("https://**/*", (route) => route.abort());
 			if (init) await ctx.addInitScript(init);
-			const open = async () => {
+			const open = async (url = origin) => {
 				const page = await ctx.newPage();
 				page.on("pageerror", (error) => errors.push(error.message));
-				await page.goto(origin);
+				await page.goto(url);
 				await page.locator("canvas.gp-field-art").waitFor();
 				return page;
 			};
@@ -158,6 +158,8 @@ for (const engine of [chromium, webkit]) {
 				await click(p, "Adjust");
 				assert.ok((await inspector.isVisible()) && (await presets.isHidden()));
 				assert.deepEqual(await canvas.boundingBox(), initial);
+				// A phone shows one tool at a time, so the picker is a tap away.
+				if (width <= 760 && height > 520) await click(p, "Type");
 				assert.equal(await gradientType(p).inputValue(), "pattern");
 				const pane = await p.locator("aside").boundingBox();
 				assert.ok(
@@ -430,7 +432,7 @@ for (const engine of [chromium, webkit]) {
 			await preset(p, "Cobalt veil");
 			await p.setViewportSize({ width: 375, height: 667 });
 			await click(p, "Adjust");
-			await p.locator("summary").click();
+			await click(p, "More");
 			await p.getByLabel("Export aspect ratio").selectOption("9:16");
 			assert.equal(
 				await button(p, "Frame to 9:16 export ratio").getAttribute(
@@ -526,7 +528,7 @@ for (const engine of [chromium, webkit]) {
 				.getByRole("button", { name: "Open", exact: true })
 				.click();
 			assert.equal(await displayName(p), "Coast");
-			assert.equal(await gradientType(p).inputValue(), "beam");
+			assert.equal(await gradientType(p).inputValue(), "glow");
 		});
 
 		test("legacy layers reopen, retain accessible handles and export as vector SVG", async (t) => {
@@ -654,6 +656,144 @@ for (const engine of [chromium, webkit]) {
 			await exported.waitForFunction(
 				() => document.querySelector("canvas")?.width === innerWidth,
 			);
+		});
+
+		test("a shared link opens as sent and leaves the visitor's own draft alone", async (t) => {
+			const { page: p, open } = await setup(t, () => {
+				Object.defineProperty(navigator, "clipboard", {
+					value: { writeText: async (text) => (window.copied = text) },
+				});
+			});
+			await preset(p, "Dusk fold");
+			await click(p, "Copy link");
+			await p.waitForFunction(() => window.copied);
+			const link = await p.evaluate(() => window.copied);
+			assert.ok(link.startsWith(`${origin}/#g=1&`) && link.length < 400);
+
+			// The visitor already has work of their own.
+			await preset(p, "Rosewater");
+			const draft = () =>
+				p.evaluate(() => localStorage.getItem("gradient-paradise:draft:v2"));
+			await p.waitForFunction(() =>
+				localStorage
+					.getItem("gradient-paradise:draft:v2")
+					?.includes("Rosewater"),
+			);
+			const own = await draft();
+			await p.close();
+			const visitor = await open(link);
+			assert.equal(await displayName(visitor), "Dusk fold");
+			await visitor.getByText("Your own draft is untouched.").waitFor();
+			await click(visitor, "Play motion");
+			await click(visitor, "Pause motion");
+			const stored = () =>
+				visitor.evaluate(() =>
+					localStorage.getItem("gradient-paradise:draft:v2"),
+				);
+			assert.equal(await stored(), own);
+
+			// The first edit makes it theirs and keeps the earlier draft.
+			await click(visitor, "Shuffle colours");
+			await visitor.waitForFunction(
+				(before) =>
+					localStorage.getItem("gradient-paradise:draft:v2") !== before,
+				own,
+			);
+			assert.equal(new URL(visitor.url()).hash, "");
+			await click(visitor, "My gradients");
+			await button(visitor, "Delete Rosewater").waitFor();
+			await visitor.close();
+
+			const damaged = await open(`${origin}/#g=1&mode=laser`);
+			await damaged.getByText("This share link is incomplete").waitFor();
+			assert.equal(await displayName(damaged), "Dusk fold");
+		});
+
+		test("brand colours reach every preset, stay locked and survive a reset", async (t) => {
+			const { page: p } = await setup(t);
+			assert.equal(
+				await p.locator(".gp-preset__name").first().textContent(),
+				"Paper moon",
+			);
+			const field = p.getByLabel("Your colours");
+			await field.fill("not a colour");
+			await field.press("Enter");
+			await p.getByText("Use HEX colours such as").waitFor();
+			await field.fill("#2f4858 #e8c79b");
+			await field.press("Enter");
+			const swatches = () =>
+				p
+					.locator(".gp-wells input")
+					.evaluateAll((inputs) => inputs.map((input) => input.value));
+			const kept = async (message) => {
+				const now = await swatches();
+				for (const hex of ["#2f4858", "#e8c79b"])
+					assert.ok(now.includes(hex), `${message}: ${now}`);
+			};
+			await kept("applied");
+			await preset(p, "Milk glass");
+			await kept("another preset");
+			await click(p, "Shuffle colours");
+			await kept("shuffled");
+			await click(p, "Reset to Milk glass");
+			await kept("reset");
+			assert.equal(
+				await p.locator('.gp-palette__lock[aria-pressed="true"]').count(),
+				2,
+			);
+			await click(p, "Presets");
+			await click(p, "Show original colours");
+			await preset(p, "Milk glass");
+			assert.ok(!(await swatches()).includes("#e8c79b"));
+
+			// Pasting in Adjust builds around a few colours, with or without a #.
+			await click(p, "Adjust");
+			await p.getByLabel("Paste HEX colours").fill("36c");
+			await click(p, "Apply");
+			assert.ok((await swatches()).includes("#3366cc"));
+			assert.equal(new Set(await swatches()).size, 6);
+		});
+
+		test("single keys work after choosing with the mouse, and never while typing", async (t) => {
+			const { page: p } = await setup(t);
+			await click(p, "Adjust");
+			const type = () => gradientType(p).inputValue();
+			await p.locator(".gp-type").filter({ hasText: "Halo" }).click();
+			assert.equal(await type(), "halo");
+			// Focus is on the tile. Undo and the letters still reach the studio.
+			await p.keyboard.press("Control+z");
+			assert.equal(await type(), "glow");
+			const colours = () =>
+				p
+					.locator(".gp-wells input")
+					.evaluateAll((inputs) => inputs.map((input) => input.value).join());
+			const before = await colours();
+			await p.keyboard.press("s");
+			assert.notEqual(await colours(), before);
+			await p.keyboard.press("Space");
+			await button(p, "Pause motion").waitFor();
+
+			// F returns the keyboard to where it was.
+			const opener = button(p, "Variations");
+			await opener.focus();
+			await p.keyboard.press("f");
+			await button(p, "Exit preview Esc").waitFor();
+			await p.keyboard.press("f");
+			await p.waitForFunction(
+				() => document.activeElement?.textContent === "Variations",
+			);
+
+			const typed = await colours();
+			await p.getByLabel("Paste HEX colours").pressSequentially("sre");
+			assert.equal(await colours(), typed);
+			assert.equal(await p.locator("dialog[open]").count(), 0);
+			await opener.focus();
+			await p.keyboard.press("?");
+			await p.getByLabel("Use single-key shortcuts").uncheck();
+			await click(p, "Close shortcuts");
+			await opener.focus();
+			await p.keyboard.press("s");
+			assert.equal(await colours(), typed);
 		});
 
 		test("startup without randomUUID or WebGL keeps palette feedback and JSON", async (t) => {
@@ -976,7 +1116,7 @@ for (const engine of [chromium, webkit]) {
 			await p.evaluate(() => localStorage.removeItem("break"));
 			await click(p, "Start with a new gradient");
 			await p.locator("canvas.gp-field-art").waitFor();
-			assert.equal(await displayName(p), "Cobalt veil");
+			assert.equal(await displayName(p), "Paper moon");
 			await click(p, "My gradients");
 			await button(p, "Delete Rosewater").waitFor();
 		});

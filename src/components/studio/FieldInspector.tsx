@@ -1,5 +1,5 @@
 import { ChevronRight, Dices } from "lucide-react";
-import { useId } from "react";
+import { useId, useState } from "react";
 import {
 	FIELD_VARIANTS,
 	type GradientDocument,
@@ -21,11 +21,9 @@ interface FieldInspectorProps {
 	locks: boolean[];
 	onLocksChange: (locks: boolean[]) => void;
 	getSnapshot: () => GradientDocument;
-	onRemix: () => void;
 	onFieldChange: (patch: FieldPatch, transient?: boolean) => void;
 	onDocumentChange: (patch: FieldDocumentPatch, transient?: boolean) => void;
 	onCommit: () => void;
-	onShufflePalette: () => void;
 }
 
 export function FieldInspector({
@@ -34,11 +32,9 @@ export function FieldInspector({
 	locks,
 	onLocksChange,
 	getSnapshot,
-	onRemix,
 	onFieldChange,
 	onDocumentChange,
 	onCommit,
-	onShufflePalette,
 }: FieldInspectorProps) {
 	const nameId = useId();
 	const variants = FIELD_VARIANTS[field.mode as keyof typeof FIELD_VARIANTS];
@@ -61,9 +57,62 @@ export function FieldInspector({
 		(value: number, transient: boolean) =>
 			onFieldChange({ [key]: value } as FieldPatch, transient);
 
+	const spreadLabel =
+		field.mode === "retro" || field.mode === "pattern" ? "Scale" : "Spread";
+	const curveLabel = field.mode === "flow" ? "Distortion" : "Curve";
+	const detailLabel =
+		field.mode === "retro"
+			? "Bands"
+			: field.mode === "pattern"
+				? "Dot size"
+				: "Detail";
+	const hasSpread = !(field.mode === "still" && field.variant === "conic");
+	const hasCurve = field.mode !== "still";
+	const hasDetail =
+		hasCurve && (field.mode !== "pattern" || field.variant === "dots");
+
+	// Phones show one tool at a time below the artwork. See phone.css.
+	const tools: [id: string, label: string][] = [
+		["colour", "Colour"],
+		["type", "Type"],
+		["angle", "Angle"],
+		["position", "Position"],
+		["softness", "Diffusion"],
+		...(hasSpread ? [["spread", spreadLabel] as [string, string]] : []),
+		...(hasCurve ? [["curve", curveLabel] as [string, string]] : []),
+		...(hasDetail ? [["detail", detailLabel] as [string, string]] : []),
+		...(staticArtwork ? [] : [["speed", "Motion"] as [string, string]]),
+		["grain", "Grain"],
+		["more", "More"],
+	];
+	const [chosen, setTool] = useState("colour");
+	const tool = tools.some(([id]) => id === chosen) ? chosen : "colour";
+	const only = (id: string) => ({
+		"data-tool": id,
+		"data-on": tool === id ? "" : undefined,
+	});
+
 	return (
 		<div className="gp-inspector">
-			<section className="gp-section">
+			<fieldset className="gp-tools" aria-label="Adjustment">
+				{tools.map(([id, label]) => (
+					<button
+						key={id}
+						type="button"
+						aria-pressed={tool === id}
+						onClick={(event) => {
+							setTool(id);
+							event.currentTarget.scrollIntoView({
+								inline: "center",
+								block: "nearest",
+							});
+						}}
+					>
+						{label}
+					</button>
+				))}
+			</fieldset>
+			<section className="gp-section" {...only("type")}>
 				<TypePicker
 					doc={doc}
 					value={field.mode}
@@ -91,16 +140,18 @@ export function FieldInspector({
 				)}
 			</section>
 
-			<Palette
-				doc={doc}
-				locks={locks}
-				onLocksChange={onLocksChange}
-				onChange={(palette, transient) => onFieldChange({ palette }, transient)}
-				onCommit={onCommit}
-				onShuffle={onShufflePalette}
-				onRemix={onRemix}
-				getSnapshot={getSnapshot}
-			/>
+			<div {...only("colour")}>
+				<Palette
+					doc={doc}
+					locks={locks}
+					onLocksChange={onLocksChange}
+					onChange={(palette, transient) =>
+						onFieldChange({ palette }, transient)
+					}
+					onCommit={onCommit}
+					getSnapshot={getSnapshot}
+				/>
+			</div>
 
 			<section className="gp-section" aria-labelledby="gp-shape-title">
 				<h2 id="gp-shape-title" className="gp-overline">
@@ -109,16 +160,18 @@ export function FieldInspector({
 						: "Light"}
 				</h2>
 				<div className="gp-ranges">
-					<RangeField
-						label="Angle"
-						value={field.angle}
-						min={-180}
-						max={180}
-						unit="°"
-						onChange={range("angle")}
-						onCommit={onCommit}
-					/>
-					<div className="gp-grid-2">
+					<div {...only("angle")}>
+						<RangeField
+							label="Angle"
+							value={field.angle}
+							min={-180}
+							max={180}
+							unit="°"
+							onChange={range("angle")}
+							onCommit={onCommit}
+						/>
+					</div>
+					<div className="gp-grid-2" {...only("position")}>
 						<RangeField
 							label="Position X"
 							value={field.x}
@@ -138,53 +191,52 @@ export function FieldInspector({
 							onCommit={onCommit}
 						/>
 					</div>
-					<RangeField
-						label="Diffusion"
-						value={field.softness}
-						min={0}
-						max={100}
-						onChange={range("softness")}
-						onCommit={onCommit}
-					/>
-					{!(field.mode === "still" && field.variant === "conic") && (
+					<div {...only("softness")}>
 						<RangeField
-							label={
-								["retro", "pattern"].includes(field.mode) ? "Scale" : "Spread"
-							}
-							value={field.spread}
+							label="Diffusion"
+							value={field.softness}
 							min={0}
 							max={100}
-							onChange={range("spread")}
+							onChange={range("softness")}
 							onCommit={onCommit}
 						/>
-					)}
-					{field.mode !== "still" && (
-						<RangeField
-							label={field.mode === "flow" ? "Distortion" : "Curve"}
-							value={field.curve}
-							min={0}
-							max={100}
-							onChange={range("curve")}
-							onCommit={onCommit}
-						/>
-					)}
-					{field.mode !== "still" &&
-						(field.mode !== "pattern" || field.variant === "dots") && (
+					</div>
+					{hasSpread && (
+						<div {...only("spread")}>
 							<RangeField
-								label={
-									field.mode === "retro"
-										? "Bands"
-										: field.mode === "pattern"
-											? "Dot size"
-											: "Detail"
-								}
+								label={spreadLabel}
+								value={field.spread}
+								min={0}
+								max={100}
+								onChange={range("spread")}
+								onCommit={onCommit}
+							/>
+						</div>
+					)}
+					{hasCurve && (
+						<div {...only("curve")}>
+							<RangeField
+								label={curveLabel}
+								value={field.curve}
+								min={0}
+								max={100}
+								onChange={range("curve")}
+								onCommit={onCommit}
+							/>
+						</div>
+					)}
+					{hasDetail && (
+						<div {...only("detail")}>
+							<RangeField
+								label={detailLabel}
 								value={field.detail}
 								min={0}
 								max={100}
 								onChange={range("detail")}
 								onCommit={onCommit}
 							/>
-						)}
+						</div>
+					)}
 				</div>
 			</section>
 
@@ -194,25 +246,29 @@ export function FieldInspector({
 				</h2>
 				<div className={`gp-ranges ${staticArtwork ? "" : "gp-ranges--pair"}`}>
 					{!staticArtwork && (
+						<div {...only("speed")}>
+							<RangeField
+								label="Motion"
+								value={field.speed}
+								min={0}
+								max={100}
+								onChange={range("speed")}
+								onCommit={onCommit}
+							/>
+						</div>
+					)}
+					<div {...only("grain")}>
 						<RangeField
-							label="Motion"
-							value={field.speed}
+							label="Grain"
+							value={doc.grain}
 							min={0}
 							max={100}
-							onChange={range("speed")}
+							onChange={(grain, transient) =>
+								onDocumentChange({ grain }, transient)
+							}
 							onCommit={onCommit}
 						/>
-					)}
-					<RangeField
-						label="Grain"
-						value={doc.grain}
-						min={0}
-						max={100}
-						onChange={(grain, transient) =>
-							onDocumentChange({ grain }, transient)
-						}
-						onCommit={onCommit}
-					/>
+					</div>
 				</div>
 				{field.look !== 2 && !["glow", "plane"].includes(field.mode) && (
 					<>
@@ -236,7 +292,11 @@ export function FieldInspector({
 				)}
 			</section>
 
-			<details className="gp-section gp-more">
+			<details
+				className="gp-section gp-more"
+				open={tool === "more" || undefined}
+				{...only("more")}
+			>
 				<summary>
 					<ChevronRight size={14} aria-hidden="true" />
 					<span className="gp-overline">More settings</span>

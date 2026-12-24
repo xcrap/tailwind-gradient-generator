@@ -1,0 +1,63 @@
+.gp-toolbar .gp-share {
+	background: transparent;
+}
+
+.gp-shared {
+	position: absolute;
+	top: 12px;
+	left: 12px;
+	z-index: 2;
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	max-width: calc(100% - 24px);
+	padding: 6px 6px 6px 14px;
+	border-radius: 12px;
+	border: 1px solid var(--gp-line);
+	background: var(--gp-glass);
+	-webkit-backdrop-filter: blur(20px);
+	backdrop-filter: blur(20px);
+	font-size: 13px;
+	color: var(--gp-ink-2);
+}
+
+.gp-shared p {
+	text-wrap: pretty;
+}
+
+.gp-shared strong {
+	color: var(--gp-ink);
+	font-weight: 650;
+}
+
+.gp-shared .gp-button {
+	flex: none;
+	height: 32px;
+	padding-inline: 11px;
+}
+
+.gp-shared .gp-icon-button {
+	flex: none;
+	width: 30px;
+	height: 30px;
+}
+
+@media (max-width: 760px) {
+	.gp-files .gp-share span {
+		display: none;
+	}
+
+	.gp-files .gp-share {
+		width: 38px;
+	}
+}
+
+@media (max-width: 354px) {
+	.gp-files {
+		gap: 4px;
+	}
+
+	.gp-toolbar__export svg {
+		display: none;
+	}
+}

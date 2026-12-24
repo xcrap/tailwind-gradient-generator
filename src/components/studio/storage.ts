@@ -1,3 +1,4 @@
+import { findColors } from "../../lib/gradients/brand";
 import { validateDocument } from "../../lib/gradients/model";
 import type { GradientDocument } from "../../lib/gradients/types";
 
@@ -5,6 +6,8 @@ import type { GradientDocument } from "../../lib/gradients/types";
 // v1 drafts (layered scenes) stay untouched under their old key.
 const DRAFT_KEY = "gradient-paradise:draft:v2";
 const FAVORITES_KEY = "gradient-paradise:favorites:v1";
+const SHORTCUTS_KEY = "gradient-paradise:single-keys:v1";
+const BRAND_KEY = "gradient-paradise:brand:v1";
 const VERSION_PREFIX = "gradient-paradise:version:v1:";
 
 function read(key: string): unknown {
@@ -133,6 +136,36 @@ export function loadVersions(): GradientVersion[] {
 	return versions.sort((a, b) => b.savedAt - a.savedAt);
 }
 
+const artworkKey = (doc: GradientDocument) => {
+	const valid = validateDocument(doc);
+	return JSON.stringify(
+		valid && {
+			...valid,
+			aspectRatio: null,
+			field: valid.field && { ...valid.field, phase: 0 },
+		},
+	);
+};
+
+/** Ignores the animation frame and crop, which change without an edit. */
+export const sameArtwork = (a: GradientDocument, b: GradientDocument) =>
+	artworkKey(a) === artworkKey(b);
+
+/**
+ * Keep unsaved edits in My gradients before another document takes their
+ * place. `opened` is the artwork as it was before the edits, if known.
+ */
+export function stashEdits(current: Snapshot, opened: GradientDocument | null) {
+	const same = (other: GradientDocument) =>
+		sameArtwork(current.document, other);
+	if (
+		(opened && same(opened)) ||
+		loadVersions().some(({ document }) => same(document))
+	)
+		return "unchanged";
+	return saveVersion(current, true) ? "kept" : "failed";
+}
+
 /**
  * Each tab retains the revision it actually opened or wrote. Journal a new
  * snapshot before publishing it so even two simultaneous writers retain both
@@ -212,3 +245,15 @@ export function watchFavorites(onChange: (ids: string[]) => void) {
 	window.addEventListener("storage", listen);
 	return () => window.removeEventListener("storage", listen);
 }
+
+export const loadSingleKeys = () => read(SHORTCUTS_KEY) !== false;
+export const saveSingleKeys = (enabled: boolean) =>
+	write(SHORTCUTS_KEY, enabled);
+
+export function loadBrand(): string[] {
+	const value = read(BRAND_KEY);
+	return typeof value === "string" ? findColors(value) : [];
+}
+
+export const saveBrand = (colors: string[]) =>
+	write(BRAND_KEY, colors.join(" "));

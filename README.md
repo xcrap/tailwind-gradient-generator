@@ -5,10 +5,13 @@ A browser studio for moving gradients, still colour studies and retro patterns. 
 ## Create
 
 1. In **Presets**, search by name or filter the gallery by style. Select a thumbnail to apply it. Use the heart to keep a favourite.
-2. Switch the same panel to **Adjust** to change the gradient type, colour, light, position, grain and motion. Each type is a thumbnail of your own artwork, so you see the result before you choose. Drag the handles or focus them and use the arrow keys. Switching back to **Presets** keeps your filters and edits. On a phone, the panel sits below the artwork. Tap the artwork to expand it.
-3. Paste HEX colours such as `#36c #17365e #ea905d`. Point at a swatch and select its padlock to protect it. **Variations** shows six palettes on the same frame and applies your choice as one undoable edit. **Shuffle** changes colours while keeping the composition. **Remix** also changes the composition.
+   Paste your brand colours into **Your colours** to see every preset in them. Each colour is kept exactly and locked, and the studio adds shades and tints around them.
+2. Switch the same panel to **Adjust** to change the gradient type, colour, light, position, grain and motion. Each type is a thumbnail of your own artwork, so you see the result before you choose. Drag the handles or focus them and use the arrow keys. Switching back to **Presets** keeps your filters and edits. On a phone, the artwork stays large above the panel, which shows one control at a time. Tap the artwork to expand it.
+3. Paste HEX colours such as `#36c #17365e #ea905d`. With nothing locked, up to three colours become the centre of a new six colour palette. Otherwise they fill the unlocked swatches in order. Point at a swatch and select its padlock to protect it. **Variations** shows six palettes on the same frame and applies your choice as one undoable edit. **Shuffle** changes colours while keeping the composition. **Remix** also changes the composition. Both sit beside the artwork and respect locks.
 4. Choose an export ratio below the artwork to preview the crop. **Frame** switches between this ratio and filling the available space. **Clean preview** hides the controls. Press Escape to return. Still, Retro and Patterns are static. Moving styles start paused if the browser requests reduced motion.
 5. Select the **T** button to try a headline. Adjust alignment, height, text colour and overlay strength. The contrast estimate uses the area occupied by each line on one still frame or seven samples over twelve seconds of motion. The weakest sample appears in the inspector. **Make readable** picks the text colour and the lightest overlay that reach 4.5:1. HTML and React exports can include the text.
+
+Press `?` for keyboard shortcuts. `Space` plays or pauses, `S` shuffles, `R` remixes, `F` opens the clean preview, `E` exports and `L` copies a link. Single keys can be turned off in the same list.
 
 ## Save and reopen
 
@@ -17,6 +20,8 @@ The editor saves changed drafts in the current browser. Closing an idle tab leav
 Open **My gradients** beside **Export** in the top bar to save a named snapshot. Save again under the same name to add a version. You can duplicate a version, open it, delete it or compare any two versions at a shared aspect ratio. Deleting offers an undo until you close the dialog or save again. Changing the comparison ratio leaves both originals intact.
 
 Drop an exported JSON file onto the editor or use **Import JSON**. Check the preview and name, then select **Save and open**. Earlier layered documents open with their layer controls. The original v1 draft storage key stays untouched.
+
+**Copy link** puts the whole artwork in the URL fragment, so nothing is uploaded. Opening a link shows the shared gradient without touching your draft. Your first edit makes it your draft and moves the earlier one to **My gradients**. Opening a preset or project over unsaved edits keeps those edits there too.
 
 Projects, drafts and favourites live in local storage for this site and browser profile. Export JSON to keep a backup, move to a different device or work around disabled or full storage.
 

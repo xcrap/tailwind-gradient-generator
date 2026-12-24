@@ -1,0 +1,92 @@
+/* Shuffle and Remix sit beside the artwork in both tabs. */
+.gp-dock {
+	position: relative;
+}
+
+.gp-view-tools {
+	margin-left: auto;
+}
+
+.gp-spark {
+	display: flex;
+	gap: 6px;
+	flex: none;
+}
+
+.gp-spark .gp-button {
+	padding-inline: 12px;
+}
+
+.gp-shortcuts {
+	width: min(420px, calc(100vw - 24px));
+}
+
+.gp-shortcuts dl > div {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	min-height: 34px;
+	border-bottom: 1px solid var(--gp-line);
+	font-size: 13.5px;
+	color: var(--gp-ink-2);
+}
+
+.gp-shortcuts dl[data-off] {
+	opacity: 0.45;
+}
+
+.gp-shortcuts dl + dl {
+	margin-top: -14px;
+}
+
+.gp-shortcuts kbd {
+	display: inline-block;
+	min-width: 24px;
+	padding: 2px 7px;
+	font-size: 12px;
+	text-align: center;
+}
+
+.gp-shortcuts__toggle {
+	display: flex;
+	align-items: center;
+	gap: 9px;
+	min-height: 32px;
+	font-size: 13px;
+	color: var(--gp-ink);
+	cursor: pointer;
+}
+
+.gp-shortcuts__toggle input {
+	width: 16px;
+	height: 16px;
+	accent-color: var(--gp-accent);
+}
+
+@media (hover: none) {
+	.gp-shortcuts-trigger {
+		display: none;
+	}
+}
+
+@media (min-width: 1024px) and (max-width: 1219px) {
+	.gp-spark .gp-button span {
+		display: none;
+	}
+}
+
+/* With less room, they float over the artwork's corner within thumb reach. */
+@media (max-width: 1023px) {
+	.gp-spark {
+		position: absolute;
+		right: calc(var(--gp-padding) + 10px);
+		bottom: calc(100% + 10px);
+	}
+
+	.gp-spark .gp-button {
+		height: 40px;
+		background: var(--gp-glass);
+		-webkit-backdrop-filter: blur(20px);
+		backdrop-filter: blur(20px);
+	}
+}

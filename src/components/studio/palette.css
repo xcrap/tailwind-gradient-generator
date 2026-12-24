@@ -4,19 +4,9 @@
 }
 
 .gp-palette__head {
-	align-items: center;
+	align-items: baseline;
 	justify-content: flex-start;
-	gap: 2px;
-	/* The icons, not their hit areas, line up with the edge of the ramp. */
-	margin: -5px -7px -5px 0;
-}
-.gp-palette__head .gp-note {
-	margin: 1px auto 0 8px;
-}
-.gp-palette__head .gp-icon-button {
-	width: 30px;
-	height: 30px;
-	border-radius: 8px;
+	gap: 8px;
 }
 
 /* One continuous ramp: the order of the colours is the thing being edited. */
